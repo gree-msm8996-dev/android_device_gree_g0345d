@@ -6,8 +6,12 @@ parallel_restorecon_dir /sys/devices
 firmware_directories /vendor/firmware/
 
 # G0345D ueventd rules.
+# Keep display/KMS card nodes restricted to system:graphics, but render nodes
+# must be accessible to app processes: Mesa EGL runs in each app's RenderThread
+# (no graphics supplementary group), so 0660 system:graphics makes EGL fail
+# with EGL_NOT_INITIALIZED and crashes SystemUI/Launcher.
 /dev/dri/card0          0660   system   graphics
 /dev/dri/card1          0660   system   graphics
-/dev/dri/renderD128     0660   system   graphics
-/dev/dri/renderD129     0660   system   graphics
+/dev/dri/renderD128     0666   root     graphics
+/dev/dri/renderD129     0666   root     graphics
 /dev/input/*            0660   system   input
