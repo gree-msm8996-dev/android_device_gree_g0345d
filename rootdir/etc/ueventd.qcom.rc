@@ -1,0 +1,13 @@
+# Parallelize /sys restorecon during coldboot (mainline sysfs is large).
+parallel_restorecon enabled
+parallel_restorecon_dir /sys
+parallel_restorecon_dir /sys/devices
+
+firmware_directories /vendor/firmware/
+
+# G0345D ueventd rules.
+/dev/dri/card0          0660   system   graphics
+/dev/dri/card1          0660   system   graphics
+/dev/dri/renderD128     0660   system   graphics
+/dev/dri/renderD129     0660   system   graphics
+/dev/input/*            0660   system   input

@@ -1,0 +1,6 @@
+<!--
+    G0345D mainline/Android 15 (FCM 202404) device manifest.
+    HAL manifest fragments are installed under /vendor/etc/vintf/manifest/.
+-->
+<manifest version="8.0" type="device" target-level="202404">
+</manifest>

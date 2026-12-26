@@ -1,0 +1,13 @@
+# G0345D mainline/Android 15 bring-up properties.
+ro.hardware.egl=mesa
+ro.hardware.gralloc=minigbm_msm
+ro.opengles.version=196609
+vendor.minigbm.debug=nocompression
+vendor.hwc.drm.device=/dev/dri/card0
+debug.hwui.renderer=skiagl
+debug.renderengine.backend=skiagl
+# CPU SwiftShader shader JIT is very slow; let RenderEngine compile shaders on demand.
+service.sf.prime_shader_cache=false
+persist.sys.usb.config=adb
+sys.usb.controller=6a00000.usb
+persist.sys.usb.configfs=1
