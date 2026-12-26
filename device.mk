@@ -32,7 +32,6 @@ PRODUCT_PACKAGES += \
     libglapi \
     android.hardware.health-service.example \
     android.hardware.security.keymint-service.nonsecure \
-    android.hardware.bluetooth-service.default \
     com.android.hardware.audio \
     com.android.hardware.power \
     com.android.hardware.gatekeeper.nonsecure \
@@ -56,6 +55,14 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_RAMDISK)/fstab.qcom \
     $(LOCAL_PATH)/rootdir/etc/init.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.qcom.rc \
     $(LOCAL_PATH)/rootdir/etc/ueventd.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
+
+# G0345D mainline has no Bluetooth controller or HAL: hide the generic
+# android.hardware.bluetooth feature so SystemServer does not start
+# BluetoothManagerService and the Bluetooth stack does not abort in a crash
+# loop. SystemConfig applies unavailable-feature after reading all permission
+# XMLs, so this overrides full_base_telephony's handheld_core_hardware.xml.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/config/g0345d_excluded_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/g0345d_excluded_hardware.xml
 
 # Adreno 530 GPU firmware extracted from stock G0345D system.img.
 PRODUCT_COPY_FILES += \
