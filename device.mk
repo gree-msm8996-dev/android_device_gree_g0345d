@@ -32,6 +32,7 @@ PRODUCT_PACKAGES += \
     libglapi \
     android.hardware.health-service.example \
     android.hardware.security.keymint-service.nonsecure \
+    android.hardware.bluetooth-service.default \
     com.android.hardware.audio \
     com.android.hardware.power \
     com.android.hardware.gatekeeper.nonsecure \
