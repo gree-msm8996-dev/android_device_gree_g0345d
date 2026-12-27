@@ -16,6 +16,10 @@ PRODUCT_SOONG_NAMESPACES += hardware/mainline
 # Vendor package.
 $(call inherit-product, vendor/gree/g0345d/g0345d-vendor.mk)
 
+# G0345D-specific framework resources (default gesture navigation, low backlight minimum)
+DEVICE_PACKAGE_OVERLAYS += \
+    $(LOCAL_PATH)/overlay-lineage
+
 # Permissions
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
@@ -171,6 +175,7 @@ PRODUCT_COPY_FILES += \
 
 # Static RRO enabling framework auto-brightness and the LCD lux curve.
 PRODUCT_PACKAGES += \
-    g0345d-autobrightness-overlay
+    g0345d-autobrightness-overlay \
+    g0345d-gesture-nav-overlay
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml
