@@ -63,13 +63,13 @@ BOARD_USERDATAIMAGE_FILE_SYSTEM_TYPE := ext4
 # A/B
 AB_OTA_UPDATER := false
 
-# Graphics / bring-up: Mesa freedreno on Adreno 530, GLES 3.1, no Vulkan
-# (Turnip does not support a5xx).
+# Graphics / bring-up: Mesa freedreno on Adreno 530, GLES 3.1 + experimental
+# Turnip A5xx Vulkan 1.1 HAL (system UI remains on skiaglthreaded).
 USE_OPENGL_RENDERER := true
 TARGET_USES_ION := false
 BOARD_MESA3D_USES_MESON_BUILD := true
 BOARD_MESA3D_GALLIUM_DRIVERS := freedreno
-BOARD_MESA3D_VULKAN_DRIVERS :=
+BOARD_MESA3D_VULKAN_DRIVERS := freedreno
 BOARD_MESA3D_MESON_ARGS := -Dfreedreno-kmds=msm
 
 # SELinux (permissive during initial mainline bring-up)

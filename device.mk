@@ -23,8 +23,8 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml
 
 # Mainline graphics stack: Mesa freedreno (GLES 3.1 on Adreno 530) + minigbm
-# MSM gralloc + drm_hwcomposer on /dev/dri/card0. Vulkan is intentionally not
-# advertised (Turnip does not support a5xx).
+# MSM gralloc + drm_hwcomposer on /dev/dri/card0, plus Turnip A5xx Vulkan 1.1
+# HAL (system UI remains on skiaglthreaded).
 PRODUCT_PACKAGES += \
     android.hardware.composer.hwc3-service.drm \
     android.hardware.graphics.allocator-service.minigbm_msm \
@@ -35,6 +35,7 @@ PRODUCT_PACKAGES += \
     libGLESv2_mesa \
     libgallium_dri \
     libglapi \
+    vulkan.freedreno \
     android.hardware.health-service.example \
     android.hardware.security.keymint-service.nonsecure \
     com.android.hardware.audio \
@@ -42,6 +43,14 @@ PRODUCT_PACKAGES += \
     com.android.hardware.gatekeeper.nonsecure \
     com.android.hardware.memtrack \
     com.android.hardware.usb.gadget.mainline
+
+# Advertise hardware Vulkan 1.1 (level 0) without switching UI off skiaglthreaded.
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.vulkan.level-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level-0.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.version-1_1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version-1_1.xml
+
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.hardware.vulkan=freedreno
 
 # Minimal mainline AIDL audio HAL + cuttlefish-compatible policy (stub/no codec
 # hardware yet, but lets audioserver and AudioService start instead of crashing).
