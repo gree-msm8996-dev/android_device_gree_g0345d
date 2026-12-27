@@ -72,6 +72,12 @@ BOARD_MESA3D_GALLIUM_DRIVERS := freedreno
 BOARD_MESA3D_VULKAN_DRIVERS := freedreno
 BOARD_MESA3D_MESON_ARGS := -Dfreedreno-kmds=msm
 
+# Wi-Fi: ath10k (QCA6174) through the kernel's nl80211. No vendor Wi-Fi HAL:
+# the framework drives wpa_supplicant and hostapd directly.
+BOARD_WPA_SUPPLICANT_DRIVER := NL80211
+BOARD_HOSTAPD_DRIVER := NL80211
+WPA_SUPPLICANT_VERSION := VER_0_8_X
+
 # SELinux (permissive during initial mainline bring-up)
 BOARD_VENDOR_SEPOLICY_DIRS += external/minigbm/cros_gralloc/sepolicy
 BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy

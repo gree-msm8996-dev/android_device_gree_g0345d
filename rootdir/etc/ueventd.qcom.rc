@@ -16,6 +16,11 @@ firmware_directories /vendor/firmware/
 /dev/dri/renderD129     0666   root     graphics
 /dev/input/*            0660   system   input
 
+# Bluetooth HCI user channel HAL and input devices.
+/dev/rfkill             0660   bluetooth   bluetooth
+/dev/uhid               0660   system      bluetooth
+/dev/uinput             0660   system      bluetooth
+
 # IIO sensor devices (qcom_smgr) and backlight for the sensors/lights HALs,
 # which run as system.
 /dev/iio:device*        0660   system   system

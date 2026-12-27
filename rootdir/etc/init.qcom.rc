@@ -24,7 +24,12 @@ on post-fs-data
     mkdir /data/misc/graphics 0770 graphics graphics
     mkdir /data/misc/wifi 0770 wifi wifi
     mkdir /data/vendor/wifi 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+    mkdir /data/vendor/wifi/hostapd 0770 wifi wifi
+    mkdir /data/vendor/wifi/hostapd/sockets 0770 wifi wifi
     mkdir /data/misc/bluetooth 0770 bluetooth bluetooth
+    mkdir /data/misc/bluedroid 0771 bluetooth bluetooth
     mkdir /data/vendor/bluetooth 0770 bluetooth bluetooth
     setprop vold.post_fs_data_done 1
 

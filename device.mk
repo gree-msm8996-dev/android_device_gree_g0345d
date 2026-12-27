@@ -20,7 +20,26 @@ $(call inherit-product, vendor/gree/g0345d/g0345d-vendor.mk)
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
     frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml \
-    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml
+    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
+    frameworks/native/data/etc/android.hardware.wifi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.xml \
+    frameworks/native/data/etc/android.hardware.wifi.direct.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.direct.xml \
+    frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
+    frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml
+
+# Wi-Fi: wpa_supplicant and hostapd on nl80211 (ath10k QCA6174).
+PRODUCT_PACKAGES += \
+    wpa_supplicant \
+    hostapd \
+    libwpa_client
+
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/wifi/wpa_supplicant.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/wpa_supplicant.conf \
+    $(LOCAL_PATH)/wifi/android.hardware.wifi.supplicant-service.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/android.hardware.wifi.supplicant-service.rc
+
+# Bluetooth: QCA6174 on hci_uart, device-local AIDL HAL over the HCI user
+# channel (uses rfkill(0), required by mainline HCI user channel binding).
+PRODUCT_PACKAGES += \
+    android.hardware.bluetooth-service.g0345d
 
 # Mainline graphics stack: Mesa freedreno (GLES 3.1 on Adreno 530) + minigbm
 # MSM gralloc + drm_hwcomposer on /dev/dri/card0, plus Turnip A5xx Vulkan 1.1
@@ -72,13 +91,24 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/init.mainline.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.mainline.usb.rc \
     $(LOCAL_PATH)/rootdir/etc/ueventd.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
-# G0345D mainline has no Bluetooth controller or HAL: hide the generic
-# android.hardware.bluetooth feature so SystemServer does not start
-# BluetoothManagerService and the Bluetooth stack does not abort in a crash
-# loop. SystemConfig applies unavailable-feature after reading all permission
-# XMLs, so this overrides full_base_telephony's handheld_core_hardware.xml.
+# QCA6174 Wi-Fi / Bluetooth firmware (ath10k + hci_qca).
+# board.bin is G0345D's stock bdwlan30_ch0.bin; do not ship board-2.bin so
+# ath10k falls back to this device-specific board data instead of a generic one.
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/config/g0345d_excluded_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/g0345d_excluded_hardware.xml
+    $(LOCAL_PATH)/prebuilt/firmware/ath10k/QCA6174/hw3.0/firmware-6.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath10k/QCA6174/hw3.0/firmware-6.bin \
+    $(LOCAL_PATH)/prebuilt/firmware/ath10k/QCA6174/hw3.0/board.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath10k/QCA6174/hw3.0/board.bin \
+    $(LOCAL_PATH)/prebuilt/firmware/qca/rampatch_00440302.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/qca/rampatch_00440302.bin \
+    $(LOCAL_PATH)/prebuilt/firmware/qca/nvm_00440302.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/qca/nvm_00440302.bin
+
+# Built-in ath10k/hci_qca probe before /vendor is mounted.  Bundle the same
+# files in the boot ramdisk under /vendor/firmware (the first fw_path entry)
+# so firmware requests at ~2.5 s succeed; otherwise ath10k probe fails with
+# -ENOENT and never retries.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/prebuilt/firmware/ath10k/QCA6174/hw3.0/firmware-6.bin:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/ath10k/QCA6174/hw3.0/firmware-6.bin \
+    $(LOCAL_PATH)/prebuilt/firmware/ath10k/QCA6174/hw3.0/board.bin:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/ath10k/QCA6174/hw3.0/board.bin \
+    $(LOCAL_PATH)/prebuilt/firmware/qca/rampatch_00440302.bin:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qca/rampatch_00440302.bin \
+    $(LOCAL_PATH)/prebuilt/firmware/qca/nvm_00440302.bin:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qca/nvm_00440302.bin
 
 # Adreno 530 GPU firmware extracted from stock G0345D system.img.
 PRODUCT_COPY_FILES += \
@@ -124,7 +154,9 @@ PRODUCT_OTA_ENFORCE_VINTF_KERNEL_REQUIREMENTS := false
 PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=400 \
     ro.hw_timeout_multiplier=4 \
-    ro.vendor.boot_security_patch=2026-12-01
+    ro.vendor.boot_security_patch=2026-12-01 \
+    wifi.interface=wlan0 \
+    bluetooth.core.le.vendor_capabilities.enabled=false
 
 # Lights HAL (AIDL ILights v2) and sensors multihal + IIO sub-HAL for the
 # SLPI PA22A ambient light sensor: exposes android.sensor.light and lets
@@ -138,6 +170,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/hal/sensors/hals.conf:$(TARGET_COPY_OUT_VENDOR)/etc/sensors/hals.conf
 
 # Static RRO enabling framework auto-brightness and the LCD lux curve.
+PRODUCT_PACKAGES += \
+    g0345d-autobrightness-overlay
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/prebuilt/overlay/g0345d-autobrightness-overlay.apk:$(TARGET_COPY_OUT_VENDOR)/overlay/g0345d-autobrightness-overlay.apk \
     frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml
