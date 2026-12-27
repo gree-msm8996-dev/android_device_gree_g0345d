@@ -75,6 +75,28 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/a530_zap.b01:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/a530_zap.b01 \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/a530_zap.b02:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/a530_zap.b02
 
+# SLPI remoteproc firmware and sensor registry extracted from stock G0345D
+# (also bundled in the boot ramdisk so SLPI can load before /vendor mounts).
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.mdt:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.mdt \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b00:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b00 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b01:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b01 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b02:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b02 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b03:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b03 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b04:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b04 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b05:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b05 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b06:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b06 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b07:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b07 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b08:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b08 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b09:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b09 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b10:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b10 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b11:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b11 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b12:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b12 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b13:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b13 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b14:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b14 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/sensors/sns.reg:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sensors/sns.reg \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/sensors/sns.reg-gree,g0345d:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sensors/sns.reg-gree,g0345d
+
 # Security: software KeyMint (no trusted OS used yet).
 # KeyMint requires a valid vendor security patch level or keystore2 aborts.
 VENDOR_SECURITY_PATCH := 2026-12-01
@@ -87,3 +109,19 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.sf.lcd_density=400 \
     ro.hw_timeout_multiplier=4 \
     ro.vendor.boot_security_patch=2026-12-01
+
+# Lights HAL (AIDL ILights v2) and sensors multihal + IIO sub-HAL for the
+# SLPI PA22A ambient light sensor: exposes android.sensor.light and lets
+# Android drive /sys/class/backlight/g0345d-dcs for automatic brightness.
+PRODUCT_PACKAGES += \
+    android.hardware.lights-service.g0345d \
+    android.hardware.sensors-service.multihal \
+    android.hardware.sensors@2.1-g0345d-iio-subhal
+
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/hal/sensors/hals.conf:$(TARGET_COPY_OUT_VENDOR)/etc/sensors/hals.conf
+
+# Static RRO enabling framework auto-brightness and the LCD lux curve.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/prebuilt/overlay/g0345d-autobrightness-overlay.apk:$(TARGET_COPY_OUT_VENDOR)/overlay/g0345d-autobrightness-overlay.apk \
+    frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml
