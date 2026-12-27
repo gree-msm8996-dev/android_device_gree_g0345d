@@ -10,12 +10,17 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/developer_gsi_keys.mk)
 $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 
+# Soong namespaces for official mainline USB Gadget HAL APEX.
+PRODUCT_SOONG_NAMESPACES += hardware/mainline
+
 # Vendor package.
 $(call inherit-product, vendor/gree/g0345d/g0345d-vendor.mk)
 
 # Permissions
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml
+    frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
+    frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml \
+    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml
 
 # Mainline graphics stack: Mesa freedreno (GLES 3.1 on Adreno 530) + minigbm
 # MSM gralloc + drm_hwcomposer on /dev/dri/card0. Vulkan is intentionally not
@@ -35,7 +40,8 @@ PRODUCT_PACKAGES += \
     com.android.hardware.audio \
     com.android.hardware.power \
     com.android.hardware.gatekeeper.nonsecure \
-    com.android.hardware.memtrack
+    com.android.hardware.memtrack \
+    com.android.hardware.usb.gadget.mainline
 
 # Minimal mainline AIDL audio HAL + cuttlefish-compatible policy (stub/no codec
 # hardware yet, but lets audioserver and AudioService start instead of crashing).
@@ -54,6 +60,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.qcom \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_RAMDISK)/fstab.qcom \
     $(LOCAL_PATH)/rootdir/etc/init.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.qcom.rc \
+    $(LOCAL_PATH)/rootdir/etc/init.mainline.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.mainline.usb.rc \
     $(LOCAL_PATH)/rootdir/etc/ueventd.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
 
 # G0345D mainline has no Bluetooth controller or HAL: hide the generic
