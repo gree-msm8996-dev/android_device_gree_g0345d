@@ -3,4 +3,9 @@
     HAL manifest fragments are installed under /vendor/etc/vintf/manifest/.
 -->
 <manifest version="8.0" type="device" target-level="202404">
+    <hal format="aidl">
+        <name>android.hardware.media.c2</name>
+        <version>1</version>
+        <fqname>IComponentStore/software</fqname>
+    </hal>
 </manifest>

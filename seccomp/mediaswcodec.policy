@@ -1,0 +1,5 @@
+# Mainline kernels have no /dev/ashmem; allow memfd allocation syscalls used
+# by libcutils for the software codec service (compressed audio/video decode).
+memfd_create: 1
+ftruncate: 1
+fallocate: 1

@@ -1,0 +1,8 @@
+# Mainline kernels have no /dev/ashmem, so libcutils uses memfd regions
+# (sys.use_memfd=true in init.qcom.rc). The media APEX base policy does not
+# allow these syscalls, so media.extractor dies with SIGSYS on every start and
+# MediaPlayer/Ringtone cannot decode any compressed audio; restore them here
+# through the vendor additional policy path.
+memfd_create: 1
+ftruncate: 1
+fallocate: 1

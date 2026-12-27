@@ -11,3 +11,7 @@ service.sf.prime_shader_cache=false
 persist.sys.usb.config=adb
 sys.usb.controller=6a00000.usb
 persist.sys.usb.configfs=1
+
+# Media Codec2: select AIDL software codec store (lineage mainline default)
+media.c2.hal.selection=aidl
+debug.c2.use_dmabufheaps=1

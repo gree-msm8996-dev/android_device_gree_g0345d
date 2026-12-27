@@ -192,6 +192,12 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b08:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b08 \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b09:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b09
 
+# Mainline seccomp policy additions: sys.use_memfd=true requires memfd_create
+# (and ftruncate/fallocate) for media.extractor and media swcodec.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/seccomp/mediaextractor.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediaextractor.policy \
+    $(LOCAL_PATH)/seccomp/mediaswcodec.policy:$(TARGET_COPY_OUT_VENDOR)/etc/seccomp_policy/mediaswcodec.policy
+
 # Security: software KeyMint (no trusted OS used yet).
 # KeyMint requires a valid vendor security patch level or keystore2 aborts.
 VENDOR_SECURITY_PATCH := 2026-12-01
