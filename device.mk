@@ -65,7 +65,8 @@ PRODUCT_PACKAGES += \
     com.android.hardware.power \
     com.android.hardware.gatekeeper.nonsecure \
     com.android.hardware.memtrack \
-    com.android.hardware.usb.gadget.mainline
+    com.android.hardware.usb.gadget.mainline \
+    g0345d-tinymix
 
 # Advertise hardware Vulkan 1.1 (level 0) without switching UI off skiaglthreaded.
 PRODUCT_COPY_FILES += \
@@ -93,7 +94,8 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_RAMDISK)/fstab.qcom \
     $(LOCAL_PATH)/rootdir/etc/init.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.qcom.rc \
     $(LOCAL_PATH)/rootdir/etc/init.mainline.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.mainline.usb.rc \
-    $(LOCAL_PATH)/rootdir/etc/ueventd.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
+    $(LOCAL_PATH)/rootdir/etc/ueventd.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc \
+    $(LOCAL_PATH)/rootdir/bin/g0345d-audio-init.sh:$(TARGET_COPY_OUT_VENDOR)/bin/g0345d-audio-init.sh
 
 # QCA6174 Wi-Fi / Bluetooth firmware (ath10k + hci_qca).
 # board.bin is G0345D's stock bdwlan30_ch0.bin; do not ship board-2.bin so
@@ -146,6 +148,49 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b14:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b14 \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/sensors/sns.reg:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sensors/sns.reg \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/sensors/sns.reg-gree,g0345d:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sensors/sns.reg-gree,g0345d
+
+# Bundle SLPI and ADSP firmware in the boot ramdisk so both remoteprocs
+# can load before /vendor is mounted.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.mdt:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.mdt \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b00:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b00 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b01:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b01 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b02:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b02 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b03:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b03 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b04:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b04 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b05:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b05 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b06:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b06 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b07:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b07 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b08:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b08 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b09:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b09 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b10:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b10 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b11:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b11 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b12:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b12 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b13:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b13 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b14:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/slpi.b14 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.mdt:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/adsp.mdt \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b00:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/adsp.b00 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b01:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/adsp.b01 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b02:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/adsp.b02 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b03:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/adsp.b03 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b04:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/adsp.b04 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b05:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/adsp.b05 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b06:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/adsp.b06 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b08:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/adsp.b08 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b09:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/adsp.b09
+
+# ADSP remoteproc firmware extracted from stock G0345D.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.mdt:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.mdt \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b00:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b00 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b01:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b01 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b02:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b02 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b03:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b03 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b04:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b04 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b05:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b05 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b06:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b06 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b08:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b08 \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/adsp.b09:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/adsp.b09
 
 # Security: software KeyMint (no trusted OS used yet).
 # KeyMint requires a valid vendor security patch level or keystore2 aborts.
