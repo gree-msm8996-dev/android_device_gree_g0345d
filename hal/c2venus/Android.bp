@@ -1,0 +1,38 @@
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+cc_binary {
+    name: "android.hardware.media.c2-service.venus",
+    relative_install_path: "hw",
+    vendor: true,
+    init_rc: ["android.hardware.media.c2-service.venus.rc"],
+    vintf_fragments: ["android.hardware.media.c2-service.venus.xml"],
+
+    srcs: [
+        "C2VenusDec.cpp",
+        "VenusComponentStore.cpp",
+        "service.cpp",
+    ],
+
+    cflags: [
+        "-Wall",
+        "-Wno-unused-parameter",
+        "-Wno-deprecated-declarations",
+        "-Wno-missing-field-initializers",
+    ],
+
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+        "libcodec2",
+        "libcodec2_aidl",
+        "libcodec2_soft_common",
+        "libcodec2_vndk",
+        "libcutils",
+        "liblog",
+        "libnativewindow",
+        "libstagefright_foundation",
+        "libutils",
+    ],
+}
