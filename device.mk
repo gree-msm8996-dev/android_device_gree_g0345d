@@ -116,6 +116,11 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilt/firmware/qca/rampatch_00440302.bin:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qca/rampatch_00440302.bin \
     $(LOCAL_PATH)/prebuilt/firmware/qca/nvm_00440302.bin:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qca/nvm_00440302.bin
 
+# ROHM BU63165 VCM/OIS firmware used by the IMX362 AF/OIS driver.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/prebuilt/firmware/bu63165.prog:$(TARGET_COPY_OUT_VENDOR)/firmware/bu63165.prog \
+    $(LOCAL_PATH)/prebuilt/firmware/bu63165.coeff:$(TARGET_COPY_OUT_VENDOR)/firmware/bu63165.coeff
+
 # Adreno 530 GPU firmware extracted from stock G0345D system.img.
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilt/firmware/a530_pm4.fw:$(TARGET_COPY_OUT_VENDOR)/firmware/a530_pm4.fw \
