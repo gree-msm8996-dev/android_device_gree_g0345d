@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.gree.g0345d.carrierconfig">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35" />
+    <overlay
+        android:targetPackage="com.android.carrierconfig"
+        android:isStatic="true"
+        android:priority="10"
+        android:category="com.gree.g0345d.carrierconfig" />
+    <application android:hasCode="false" />
+</manifest>

@@ -1,0 +1,404 @@
+package com.gree.g0345d.ims;
+
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
+import android.telephony.ims.ImsReasonInfo;
+import android.telephony.ims.ImsService;
+import android.telephony.ims.feature.CapabilityChangeRequest;
+import android.telephony.ims.feature.ImsFeature;
+import android.telephony.ims.feature.MmTelFeature;
+import android.telephony.ims.stub.ImsConfigImplBase;
+import android.telephony.ims.stub.ImsFeatureConfiguration;
+import android.telephony.ims.stub.ImsRegistrationImplBase;
+import android.util.Log;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Lightweight vendor ImsService bridge for Gree G0345D mainline Radio HAL.
+ * Connects to @g0345d_ims (ImsDcmManager) to reflect modem VoLTE registration
+ * state and forward user VoLTE toggle changes to QMI_IMSS(18) 0x0053.
+ * Actual voice call setup/audio stays on IRadioVoice + QMI_VOICE + q6voice
+ * via shouldProcessCall() -> PROCESS_CALL_CSFB.
+ */
+public class G0345dImsService extends ImsService {
+    private static final String TAG = "G0345dIms";
+    private static final String IPC_SOCKET_NAME = "g0345d_ims";
+
+    // ProvisioningManager keys (ProvisioningManager.KEY_*)
+    private static final int KEY_VLT_SETTING_ENABLED = 10;
+    private static final int KEY_VOICE_OVER_LTE_ENABLED = 68;
+
+    private final Object mLock = new Object();
+    private final G0345dMmTelFeature mMmTel = new G0345dMmTelFeature();
+    private final G0345dImsRegistration mRegistration = new G0345dImsRegistration();
+    private final G0345dImsConfig mConfig = new G0345dImsConfig();
+
+    private volatile boolean mRunning = false;
+    private volatile boolean mVolteEnabled = true;
+    private volatile int mRegState = 0;   // 0=NOT_REG, 1=REGISTERING, 2=REGISTERED, 3=LIMITED
+    private volatile int mVoipState = 0;  // 0=UNAVAIL, 1=LIMITED, 2=AVAIL
+    private volatile int mLastPublishedReg = -1;
+    private volatile boolean mLastPublishedVoiceCap = false;
+
+    private Thread mIpcThread;
+    private volatile OutputStream mIpcOut;
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        Log.i(TAG, "onCreate");
+        startIpcLoop();
+    }
+
+    @Override
+    public void onDestroy() {
+        Log.i(TAG, "onDestroy");
+        mRunning = false;
+        Thread t = mIpcThread;
+        if (t != null) {
+            t.interrupt();
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public ImsFeatureConfiguration querySupportedImsFeatures() {
+        Log.i(TAG, "querySupportedImsFeatures -> slot0 FEATURE_MMTEL");
+        return new ImsFeatureConfiguration.Builder()
+                .addFeature(0, ImsFeature.FEATURE_MMTEL)
+                .build();
+    }
+
+    @Override
+    public void readyForFeatureCreation() {
+        Log.i(TAG, "readyForFeatureCreation");
+        startIpcLoop();
+    }
+
+    @Override
+    public MmTelFeature createMmTelFeature(int slotId) {
+        Log.i(TAG, "createMmTelFeature slot=" + slotId);
+        mMmTel.setFeatureState(ImsFeature.STATE_READY);
+        publishState(true);
+        return mMmTel;
+    }
+
+    @Override
+    public MmTelFeature createMmTelFeatureForSubscription(int slotId, int subscriptionId) {
+        Log.i(TAG, "createMmTelFeatureForSubscription slot=" + slotId + " sub=" + subscriptionId);
+        mMmTel.setFeatureState(ImsFeature.STATE_READY);
+        publishState(true);
+        return mMmTel;
+    }
+
+    @Override
+    public ImsRegistrationImplBase getRegistration(int slotId) {
+        return mRegistration;
+    }
+
+    @Override
+    public ImsRegistrationImplBase getRegistrationForSubscription(int slotId, int subscriptionId) {
+        return mRegistration;
+    }
+
+    @Override
+    public ImsConfigImplBase getConfig(int slotId) {
+        return mConfig;
+    }
+
+    @Override
+    public ImsConfigImplBase getConfigForSubscription(int slotId, int subscriptionId) {
+        return mConfig;
+    }
+
+    @Override
+    public void enableIms(int slotId) {
+        Log.i(TAG, "enableIms slot=" + slotId);
+        startIpcLoop();
+        sendIpcCommand("GET\n");
+    }
+
+    @Override
+    public void enableImsForSubscription(int slotId, int subscriptionId) {
+        Log.i(TAG, "enableImsForSubscription slot=" + slotId + " sub=" + subscriptionId);
+        enableIms(slotId);
+    }
+
+    @Override
+    public void disableIms(int slotId) {
+        Log.i(TAG, "disableIms slot=" + slotId);
+    }
+
+    @Override
+    public void disableImsForSubscription(int slotId, int subscriptionId) {
+        Log.i(TAG, "disableImsForSubscription slot=" + slotId + " sub=" + subscriptionId);
+    }
+
+    private void startIpcLoop() {
+        synchronized (mLock) {
+            if (mRunning) return;
+            mRunning = true;
+            mIpcThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    ipcLoop();
+                }
+            }, "G0345dImsIpc");
+            mIpcThread.setDaemon(true);
+            mIpcThread.start();
+        }
+    }
+
+    private void sendIpcCommand(final String cmd) {
+        final OutputStream out = mIpcOut;
+        if (out != null) {
+            Thread sender = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        synchronized (out) {
+                            out.write(cmd.getBytes(StandardCharsets.UTF_8));
+                            out.flush();
+                        }
+                    } catch (IOException e) {
+                        Log.w(TAG, "IPC write failed: " + cmd.trim() + " err=" + e.getMessage());
+                    }
+                }
+            }, "G0345dImsCmd");
+            sender.setDaemon(true);
+            sender.start();
+        } else {
+            Log.w(TAG, "IPC not connected, cannot send: " + cmd.trim());
+        }
+    }
+
+    private void ipcLoop() {
+        while (mRunning) {
+            LocalSocket sock = null;
+            try {
+                sock = new LocalSocket();
+                sock.connect(new LocalSocketAddress(IPC_SOCKET_NAME, LocalSocketAddress.Namespace.ABSTRACT));
+                OutputStream out = sock.getOutputStream();
+                BufferedReader in = new BufferedReader(
+                        new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
+                mIpcOut = out;
+                Log.i(TAG, "Connected to @" + IPC_SOCKET_NAME);
+                synchronized (out) {
+                    out.write("GET\n".getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                }
+
+                String line;
+                while (mRunning && (line = in.readLine()) != null) {
+                    handleIpcLine(line.trim());
+                }
+            } catch (IOException e) {
+                Log.w(TAG, "IPC loop error: " + e.getMessage());
+            } finally {
+                mIpcOut = null;
+                if (sock != null) {
+                    try {
+                        sock.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+            if (mRunning) {
+                try {
+                    Thread.sleep(2000);
+                } catch (InterruptedException ignored) {
+                    if (!mRunning) break;
+                }
+            }
+        }
+    }
+
+    private void handleIpcLine(String line) {
+        if (line.isEmpty() || line.equals("OK")) return;
+        if (!line.startsWith("STATE ")) {
+            Log.i(TAG, "IPC msg: " + line);
+            return;
+        }
+
+        int reg = mRegState;
+        int voip = mVoipState;
+        boolean enabled = mVolteEnabled;
+        String[] parts = line.substring(6).split("\\s+");
+        for (String p : parts) {
+            int eq = p.indexOf('=');
+            if (eq <= 0) continue;
+            String k = p.substring(0, eq);
+            String v = p.substring(eq + 1);
+            try {
+                int iv = Integer.parseInt(v);
+                if (k.equals("reg")) reg = iv;
+                else if (k.equals("voip")) voip = iv;
+                else if (k.equals("enabled")) enabled = (iv != 0);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        Log.i(TAG, "IPC state: reg=" + reg + " voip=" + voip + " enabled=" + enabled);
+        mRegState = reg;
+        mVoipState = voip;
+        mVolteEnabled = enabled;
+        publishState(false);
+    }
+
+    private void publishState(boolean force) {
+        boolean volteUp = mVolteEnabled && mRegState == 2 && mVoipState == 2;
+        boolean registering = mVolteEnabled && mRegState == 1;
+        int pubReg = volteUp ? 2 : (registering ? 1 : 0);
+
+        if (!force && pubReg == mLastPublishedReg && volteUp == mLastPublishedVoiceCap) {
+            return;
+        }
+        mLastPublishedReg = pubReg;
+        mLastPublishedVoiceCap = volteUp;
+
+        try {
+            mMmTel.setFeatureState(ImsFeature.STATE_READY);
+            if (volteUp) {
+                mRegistration.onRegistered(ImsRegistrationImplBase.REGISTRATION_TECH_LTE);
+                mMmTel.notifyCapabilitiesStatusChanged(
+                        new MmTelFeature.MmTelCapabilities(MmTelFeature.MmTelCapabilities.CAPABILITY_TYPE_VOICE));
+                Log.i(TAG, "Published IMS: REGISTERED(LTE) VOICE=ON");
+            } else if (registering) {
+                mMmTel.notifyCapabilitiesStatusChanged(new MmTelFeature.MmTelCapabilities(0));
+                mRegistration.onRegistering(ImsRegistrationImplBase.REGISTRATION_TECH_LTE);
+                Log.i(TAG, "Published IMS: REGISTERING(LTE)");
+            } else {
+                mMmTel.notifyCapabilitiesStatusChanged(new MmTelFeature.MmTelCapabilities(0));
+                mRegistration.onDeregistered(
+                        new ImsReasonInfo(ImsReasonInfo.CODE_LOCAL_IMS_SERVICE_DOWN, 0, "VoLTE off"));
+                Log.i(TAG, "Published IMS: DEREGISTERED VOICE=OFF");
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "publishState failed: " + t.getMessage());
+        }
+    }
+
+    private final class G0345dMmTelFeature extends MmTelFeature {
+        @Override
+        public void onFeatureReady() {
+            Log.i(TAG, "MmTelFeature onFeatureReady -> STATE_READY");
+            setFeatureState(ImsFeature.STATE_READY);
+            startIpcLoop();
+            publishState(true);
+        }
+
+        @Override
+        public void onFeatureRemoved() {
+            Log.i(TAG, "MmTelFeature onFeatureRemoved");
+            setFeatureState(ImsFeature.STATE_UNAVAILABLE);
+        }
+
+        @Override
+        public boolean queryCapabilityConfiguration(int capability, int radioTech) {
+            boolean res = mVolteEnabled
+                    && capability == MmTelCapabilities.CAPABILITY_TYPE_VOICE
+                    && radioTech == ImsRegistrationImplBase.REGISTRATION_TECH_LTE;
+            Log.i(TAG, "queryCapabilityConfiguration cap=" + capability + " tech=" + radioTech + " -> " + res);
+            return res;
+        }
+
+        @Override
+        public void changeEnabledCapabilities(CapabilityChangeRequest request, CapabilityCallbackProxy callback) {
+            if (request == null) return;
+            List<CapabilityChangeRequest.CapabilityPair> toEnable = request.getCapabilitiesToEnable();
+            if (toEnable != null) {
+                for (CapabilityChangeRequest.CapabilityPair pair : toEnable) {
+                    if (pair.getCapability() == MmTelCapabilities.CAPABILITY_TYPE_VOICE
+                            && pair.getRadioTech() == ImsRegistrationImplBase.REGISTRATION_TECH_LTE) {
+                        Log.i(TAG, "changeEnabledCapabilities: ENABLE VoLTE LTE");
+                        mVolteEnabled = true;
+                        mConfig.setLocalInt(KEY_VLT_SETTING_ENABLED, 1);
+                        mConfig.setLocalInt(KEY_VOICE_OVER_LTE_ENABLED, 1);
+                        sendIpcCommand("SET_VOLTE 1\n");
+                        publishState(true);
+                    }
+                }
+            }
+            List<CapabilityChangeRequest.CapabilityPair> toDisable = request.getCapabilitiesToDisable();
+            if (toDisable != null) {
+                for (CapabilityChangeRequest.CapabilityPair pair : toDisable) {
+                    if (pair.getCapability() == MmTelCapabilities.CAPABILITY_TYPE_VOICE
+                            && pair.getRadioTech() == ImsRegistrationImplBase.REGISTRATION_TECH_LTE) {
+                        Log.i(TAG, "changeEnabledCapabilities: DISABLE VoLTE LTE");
+                        mVolteEnabled = false;
+                        mConfig.setLocalInt(KEY_VLT_SETTING_ENABLED, 0);
+                        mConfig.setLocalInt(KEY_VOICE_OVER_LTE_ENABLED, 0);
+                        sendIpcCommand("SET_VOLTE 0\n");
+                        publishState(true);
+                    }
+                }
+            }
+        }
+
+        @Override
+        public int shouldProcessCall(String[] numbers) {
+            // Keep actual call setup/receive/audio on IRadioVoice + QMI_VOICE + q6voice.
+            return MmTelFeature.PROCESS_CALL_CSFB;
+        }
+    }
+
+    private final class G0345dImsRegistration extends ImsRegistrationImplBase {
+    }
+
+    private final class G0345dImsConfig extends ImsConfigImplBase {
+        private final Map<Integer, Integer> mIntValues = new HashMap<Integer, Integer>();
+        private final Map<Integer, String> mStrValues = new HashMap<Integer, String>();
+
+        G0345dImsConfig() {
+            mIntValues.put(KEY_VLT_SETTING_ENABLED, 1);
+            mIntValues.put(KEY_VOICE_OVER_LTE_ENABLED, 1);
+        }
+
+        synchronized void setLocalInt(int item, int value) {
+            mIntValues.put(item, value);
+        }
+
+        @Override
+        public synchronized int getConfigInt(int item) {
+            Integer v = mIntValues.get(item);
+            if (v != null) return v;
+            if (item == KEY_VLT_SETTING_ENABLED || item == KEY_VOICE_OVER_LTE_ENABLED) {
+                return 1;
+            }
+            return CONFIG_RESULT_UNKNOWN;
+        }
+
+        @Override
+        public synchronized int setConfig(int item, int value) {
+            mIntValues.put(item, value);
+            Log.i(TAG, "ImsConfig setConfig(" + item + ", " + value + ")");
+            if (item == KEY_VLT_SETTING_ENABLED || item == KEY_VOICE_OVER_LTE_ENABLED) {
+                boolean en = (value != 0);
+                mVolteEnabled = en;
+                sendIpcCommand(en ? "SET_VOLTE 1\n" : "SET_VOLTE 0\n");
+                publishState(true);
+            }
+            notifyProvisionedValueChanged(item, value);
+            return CONFIG_RESULT_SUCCESS;
+        }
+
+        @Override
+        public synchronized String getConfigString(int item) {
+            return mStrValues.get(item);
+        }
+
+        @Override
+        public synchronized int setConfig(int item, String value) {
+            mStrValues.put(item, value);
+            notifyProvisionedValueChanged(item, value);
+            return CONFIG_RESULT_SUCCESS;
+        }
+    }
+}

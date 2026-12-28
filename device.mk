@@ -297,3 +297,9 @@ PRODUCT_EXTRA_VNDK_SYMLINKS :=
 # Note: create symlinks at build time or via Android.bp install_symlink:
 #   /vendor/firmware/qcom/msm8996/gree/g0345d/{mba.mbn,modem.mdt,modem.b00..b13,modem.b15..b20}
 #   -> /vendor/firmware_mnt/image/<file>
+
+# Lightweight vendor ImsService bridge and VoLTE/CarrierConfig RRO overlays
+PRODUCT_PACKAGES += \
+    G0345dIms \
+    g0345d-ims-framework-overlay \
+    g0345d-carrierconfig-overlay

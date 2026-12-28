@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.gree.g0345d.ims">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35" />
+    <application
+        android:label="G0345D IMS"
+        android:allowBackup="false"
+        android:directBootAware="true">
+        <service
+            android:name=".G0345dImsService"
+            android:exported="true"
+            android:directBootAware="true"
+            android:permission="android.permission.BIND_IMS_SERVICE">
+            <meta-data android:name="android.telephony.ims.MMTEL_FEATURE" android:value="true" />
+            <intent-filter>
+                <action android:name="android.telephony.ims.ImsService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
