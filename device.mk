@@ -297,11 +297,36 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/hal/radio/rild.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/rild.rc \
     $(LOCAL_PATH)/hal/radio/android.hardware.telephony.gsm.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.telephony.gsm.xml
 
+# Read-only /vendor mountpoints required by fstab.qcom.
+PRODUCT_PACKAGES += \
+    g0345d_vendor_firmware_mnt_mountpoint \
+    g0345d_vendor_bt_firmware_mountpoint \
+    g0345d_vendor_dsp_mountpoint
+
 # Symlink modem ELF segments from the read-only /vendor/firmware_mnt/image mount.
-PRODUCT_EXTRA_VNDK_SYMLINKS :=
-# Note: create symlinks at build time or via Android.bp install_symlink:
-#   /vendor/firmware/qcom/msm8996/gree/g0345d/{mba.mbn,modem.mdt,modem.b00..b13,modem.b15..b20}
-#   -> /vendor/firmware_mnt/image/<file>
+PRODUCT_PACKAGES += \
+    g0345d_firmware_mba.mbn_symlink \
+    g0345d_firmware_modem.mdt_symlink \
+    g0345d_firmware_modem.b00_symlink \
+    g0345d_firmware_modem.b01_symlink \
+    g0345d_firmware_modem.b02_symlink \
+    g0345d_firmware_modem.b03_symlink \
+    g0345d_firmware_modem.b04_symlink \
+    g0345d_firmware_modem.b05_symlink \
+    g0345d_firmware_modem.b06_symlink \
+    g0345d_firmware_modem.b07_symlink \
+    g0345d_firmware_modem.b08_symlink \
+    g0345d_firmware_modem.b09_symlink \
+    g0345d_firmware_modem.b10_symlink \
+    g0345d_firmware_modem.b11_symlink \
+    g0345d_firmware_modem.b12_symlink \
+    g0345d_firmware_modem.b13_symlink \
+    g0345d_firmware_modem.b15_symlink \
+    g0345d_firmware_modem.b16_symlink \
+    g0345d_firmware_modem.b17_symlink \
+    g0345d_firmware_modem.b18_symlink \
+    g0345d_firmware_modem.b19_symlink \
+    g0345d_firmware_modem.b20_symlink
 
 # Lightweight vendor ImsService bridge and VoLTE/CarrierConfig RRO overlays
 PRODUCT_PACKAGES += \
