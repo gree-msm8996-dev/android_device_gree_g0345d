@@ -1,0 +1,23 @@
+//
+// Copyright (C) 2026 The g0345d-mainline project
+// SPDX-License-Identifier: Apache-2.0
+//
+// IGnss (AIDL v3): QMI LOC client over QRTR to the MSM8996 modem GNSS engine.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+cc_binary {
+    name: "android.hardware.gnss-service.g0345d",
+    vendor: true,
+    relative_install_path: "hw",
+    srcs: ["gnss_service.cpp"],
+    shared_libs: [
+        "android.hardware.gnss-V3-ndk",
+        "libbinder_ndk",
+        "liblog",
+    ],
+    init_rc: ["android.hardware.gnss-service.g0345d.rc"],
+    vintf_fragments: ["android.hardware.gnss-service.g0345d.xml"],
+}

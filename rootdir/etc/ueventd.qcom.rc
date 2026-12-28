@@ -50,3 +50,9 @@ firmware_directories /vendor/firmware/
 /dev/media*             0660   system      camera
 /dev/v4l-subdev*        0660   system      camera
 /dev/dma_heap/*         0666   system      graphics
+
+# Mainline GPIO LDO vibrator (/sys/class/leds/vibrator)
+/sys/class/leds/vibrator  duration    0664  system  system
+/sys/class/leds/vibrator  activate    0664  system  system
+/sys/class/leds/vibrator  state       0664  system  system
+/sys/class/leds/vibrator  brightness  0664  system  system

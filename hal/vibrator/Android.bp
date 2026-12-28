@@ -1,0 +1,24 @@
+//
+// Copyright (C) 2026 The g0345d-mainline project
+// SPDX-License-Identifier: Apache-2.0
+//
+// IVibrator (AIDL v2): drives /sys/class/leds/vibrator/{duration,activate,state}
+// backed by the mainline gpio-vibrator (TLMM GPIO 119 LDO) kernel driver.
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+cc_binary {
+    name: "android.hardware.vibrator-service.g0345d",
+    vendor: true,
+    relative_install_path: "hw",
+    srcs: ["vibrator_service.cpp"],
+    shared_libs: [
+        "android.hardware.vibrator-V2-ndk",
+        "libbinder_ndk",
+        "liblog",
+    ],
+    init_rc: ["android.hardware.vibrator-service.g0345d.rc"],
+    vintf_fragments: ["android.hardware.vibrator-service.g0345d.xml"],
+}

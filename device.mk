@@ -303,3 +303,12 @@ PRODUCT_PACKAGES += \
     G0345dIms \
     g0345d-ims-framework-overlay \
     g0345d-carrierconfig-overlay
+
+# Vibrator HAL (AIDL IVibrator v2) for mainline GPIO 119 LDO vibrator
+# and GNSS HAL (AIDL IGnss v3) over QMI LOC / QRTR.
+PRODUCT_PACKAGES += \
+    android.hardware.vibrator-service.g0345d \
+    android.hardware.gnss-service.g0345d
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.location.gps.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.gps.xml
