@@ -76,16 +76,17 @@ PRODUCT_COPY_FILES += \
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.vulkan=freedreno
 
-# Minimal mainline AIDL audio HAL + cuttlefish-compatible policy (stub/no codec
-# hardware yet, but lets audioserver and AudioService start instead of crashing).
+# AIDL audio HAL with G0345D mainline policy: Speaker (MM1/TFA9890),
+# Earpiece (MM3/WCD9335 EAR), Built-In Mic (MM2/WCD9335 AMIC6).
+# Device addresses pin each policy port to its ALSA PCM device.
 PRODUCT_COPY_FILES += \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
     device/google/cuttlefish/shared/config/audio/policy/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
-    device/google/cuttlefish/shared/config/audio/policy/primary_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/primary_audio_policy_configuration.xml \
-    frameworks/av/services/audiopolicy/config/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
+    $(LOCAL_PATH)/rootdir/etc/primary_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/primary_audio_policy_configuration.xml \
+    $(LOCAL_PATH)/rootdir/etc/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_with_le_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_with_le_audio_policy_configuration_7_0.xml \
-    frameworks/av/services/audiopolicy/config/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
+    $(LOCAL_PATH)/rootdir/etc/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
     frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml
 
 # Init scripts and fstab
@@ -153,6 +154,13 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/slpi.b14:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/slpi.b14 \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/sensors/sns.reg:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sensors/sns.reg \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/sensors/sns.reg-gree,g0345d:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sensors/sns.reg-gree,g0345d
+
+# qcom_sns_reg probes while SLPI starts, before /vendor is mounted, and does
+# not retry after -ENOENT.  Bundle the sensor registry in the boot ramdisk too
+# so qcom_smgr creates its IIO devices and the sensors HAL can find them.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/sensors/sns.reg:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/sensors/sns.reg \
+    $(LOCAL_PATH)/prebuilt/firmware/qcom/sensors/sns.reg-gree,g0345d:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/sensors/sns.reg-gree,g0345d
 
 # Bundle SLPI and ADSP firmware in the boot ramdisk so both remoteprocs
 # can load before /vendor is mounted.
