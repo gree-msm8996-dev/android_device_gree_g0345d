@@ -1,0 +1,2 @@
+on boot
+    start vendor.camera-provider-2-4

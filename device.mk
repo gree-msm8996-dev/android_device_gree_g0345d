@@ -230,3 +230,33 @@ PRODUCT_PACKAGES += \
     g0345d-gesture-nav-overlay
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml
+
+# Legacy HIDL runtime required by camera provider 2.4. Keep installed
+# explicitly because PRODUCT_SHIPPING_API_LEVEL is not set to <=34.
+PRODUCT_PACKAGES += \
+    hwservicemanager \
+    android.hidl.allocator@1.0-service \
+    android.hidl.memory@1.0-impl \
+    android.hidl.memory@1.0-impl.vendor
+
+# Camera: libcamera Android HAL (simple pipeline + software ISP) under the
+# legacy HIDL camera provider 2.4 (passthrough hw_get_module("camera")).
+PRODUCT_PACKAGES += \
+    android.hardware.camera.provider@2.4-service_64 \
+    android.hardware.camera.provider@2.4-impl \
+    camera.libcamera_hal \
+    libcamera \
+    libcamera-base \
+    ipa_soft_simple \
+    libcamera_camera_hal_yaml \
+    libcamera_ipa_soft_simple_yaml
+
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.hardware.camera=libcamera_hal
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.camera.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.xml
+
+# Start the camera provider on boot (its AOSP rc only declares the service).
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/rootdir/etc/init.camera.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.camera.rc

@@ -44,3 +44,9 @@ firmware_directories /vendor/firmware/
 /sys/bus/iio/devices/iio:device*  scan_elements/in_magn_z_en  0664  system  system
 /sys/bus/iio/devices/iio:device*  scan_elements/in_intensity_both_en  0664  system  system
 /sys/bus/iio/devices/iio:device*  scan_elements/in_timestamp_en  0664  system  system
+
+# Camera V4L2 / media / dma-buf nodes (cameraserver is in group camera).
+/dev/video*             0660   mediacodec  camera
+/dev/media*             0660   system      camera
+/dev/v4l-subdev*        0660   system      camera
+/dev/dma_heap/*         0666   system      graphics
