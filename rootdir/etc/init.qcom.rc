@@ -45,6 +45,8 @@ on early-boot
 
 on boot
     start vendor.audio-route
+    start vendor.rmtfs
+    start vendor.modem-start
     chown system graphics /dev/dri/card0
     chmod 0660 /dev/dri/card0
     chown system graphics /dev/dri/card1
@@ -54,3 +56,30 @@ on boot
     chown root graphics /dev/dri/renderD129
     chmod 0666 /dev/dri/renderD129
 
+# G0345D mainline modem bring-up (STRICTLY read-only EFS shadow mode)
+service vendor.rmtfs /vendor/bin/rmtfs -r -P -o /dev/block/by-name
+    class main
+    user root
+    group root
+    disabled
+
+service vendor.modem-start /vendor/bin/modem_ctl start
+    class main
+    user root
+    group root
+    oneshot
+    disabled
+
+service vendor.modem-stop /vendor/bin/modem_ctl stop
+    class main
+    user root
+    group root
+    oneshot
+    disabled
+
+on property:vendor.modem.start=1
+    start vendor.rmtfs
+    start vendor.modem-start
+
+on property:vendor.modem.stop=1
+    start vendor.modem-stop

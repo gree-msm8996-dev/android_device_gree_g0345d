@@ -1,0 +1,44 @@
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+cc_binary {
+    name: "android.hardware.radio-service.g0345d",
+    relative_install_path: "hw",
+    vendor: true,
+    init_rc: ["android.hardware.radio-service.g0345d.rc"],
+    vintf_fragments: ["android.hardware.radio-service.g0345d.xml"],
+
+    srcs: [
+        "ImsDcmManager.cpp",
+        "QmiClient.cpp",
+        "RadioConfigImpl.cpp",
+        "RadioDataVoiceMsgImpl.cpp",
+        "RadioModemImpl.cpp",
+        "RadioNetworkImpl.cpp",
+        "RadioSimImpl.cpp",
+        "service.cpp",
+    ],
+
+    cppflags: [
+        "-std=c++20",
+    ],
+
+    cflags: [
+        "-Wall",
+        "-Wno-unused-parameter",
+        "-Wno-deprecated-declarations",
+    ],
+
+    shared_libs: [
+        "android.hardware.radio.config-V3-ndk",
+        "android.hardware.radio.data-V3-ndk",
+        "android.hardware.radio.messaging-V3-ndk",
+        "android.hardware.radio.modem-V3-ndk",
+        "android.hardware.radio.network-V3-ndk",
+        "android.hardware.radio.sim-V3-ndk",
+        "android.hardware.radio.voice-V3-ndk",
+        "libbinder_ndk",
+        "liblog",
+    ],
+}

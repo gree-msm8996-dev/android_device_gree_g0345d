@@ -279,3 +279,21 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/venus.b02:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/venus.b02 \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/venus.b03:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/venus.b03 \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/venus.b04:$(TARGET_COPY_OUT_RAMDISK)/vendor/firmware/qcom/msm8996/gree/g0345d/venus.b04
+
+# Mainline Modem bring-up (read-only rmtfs -r -P, qrtr, modem_ctl) and Radio AIDL v3 HAL
+PRODUCT_PACKAGES += \
+    android.hardware.radio-service.g0345d \
+    modem_ctl \
+    g0345d-rmtfs \
+    g0345d-qrtr-lookup \
+    g0345d-qrtr-cfg
+
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/hal/radio/rild.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/rild.rc \
+    $(LOCAL_PATH)/hal/radio/android.hardware.telephony.gsm.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.telephony.gsm.xml
+
+# Symlink modem ELF segments from the read-only /vendor/firmware_mnt/image mount.
+PRODUCT_EXTRA_VNDK_SYMLINKS :=
+# Note: create symlinks at build time or via Android.bp install_symlink:
+#   /vendor/firmware/qcom/msm8996/gree/g0345d/{mba.mbn,modem.mdt,modem.b00..b13,modem.b15..b20}
+#   -> /vendor/firmware_mnt/image/<file>
