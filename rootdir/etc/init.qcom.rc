@@ -44,6 +44,9 @@ service vendor.audio-route /vendor/bin/g0345d-audio-init.sh
 
 on early-boot
     chmod 0755 /vendor/bin/g0345d-audio-init.sh
+    chmod 0755 /vendor/bin/g0345d-audio-mic-route.sh
+    write /dev/g0345d_call_route earpiece
+    chmod 0666 /dev/g0345d_call_route
 
 on boot
     start vendor.audio-route

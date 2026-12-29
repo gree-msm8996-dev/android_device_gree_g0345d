@@ -1,5 +1,8 @@
 package com.gree.g0345d.ims;
 
+import android.content.Context;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
 import android.telephony.ims.ImsReasonInfo;
@@ -13,6 +16,7 @@ import android.telephony.ims.stub.ImsRegistrationImplBase;
 import android.util.Log;
 
 import java.io.BufferedReader;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -50,17 +54,26 @@ public class G0345dImsService extends ImsService {
 
     private Thread mIpcThread;
     private volatile OutputStream mIpcOut;
+    private AudioManager mAudioManager;
+    private AudioManager.OnCommunicationDeviceChangedListener mCommDeviceListener;
 
     @Override
     public void onCreate() {
         super.onCreate();
         Log.i(TAG, "onCreate");
+        startCallRouteMonitor();
         startIpcLoop();
     }
 
     @Override
     public void onDestroy() {
         Log.i(TAG, "onDestroy");
+        if (mAudioManager != null && mCommDeviceListener != null) {
+            try {
+                mAudioManager.removeOnCommunicationDeviceChangedListener(mCommDeviceListener);
+            } catch (Throwable ignored) {
+            }
+        }
         mRunning = false;
         Thread t = mIpcThread;
         if (t != null) {
@@ -140,6 +153,50 @@ public class G0345dImsService extends ImsService {
     @Override
     public void disableImsForSubscription(int slotId, int subscriptionId) {
         Log.i(TAG, "disableImsForSubscription slot=" + slotId + " sub=" + subscriptionId);
+    }
+
+    /**
+     * Publish the framework-selected communication device (earpiece/speaker)
+     * to the Radio HAL so q6voice routes calls to the matching AFE port.
+     */
+    private void startCallRouteMonitor() {
+        try {
+            mAudioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (mAudioManager == null) {
+                Log.w(TAG, "AudioManager unavailable, keeping earpiece route");
+                writeCallRoute(null);
+                return;
+            }
+            writeCallRoute(mAudioManager.getCommunicationDevice());
+            mCommDeviceListener = new AudioManager.OnCommunicationDeviceChangedListener() {
+                @Override
+                public void onCommunicationDeviceChanged(AudioDeviceInfo device) {
+                    writeCallRoute(device);
+                }
+            };
+            mAudioManager.addOnCommunicationDeviceChangedListener(
+                    getMainExecutor(), mCommDeviceListener);
+        } catch (Throwable t) {
+            Log.w(TAG, "call route monitor setup failed", t);
+            writeCallRoute(null);
+        }
+    }
+
+    private void writeCallRoute(AudioDeviceInfo device) {
+        String route = "earpiece";
+        if (device != null) {
+            int type = device.getType();
+            if (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                route = "speaker";
+            }
+        }
+        Log.i(TAG, "call route -> " + route
+                + (device != null ? " (type=" + device.getType() + ")" : " (none)"));
+        try (FileOutputStream fos = new FileOutputStream("/dev/g0345d_call_route")) {
+            fos.write((route + "\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            Log.w(TAG, "write call route failed: " + e.getMessage());
+        }
     }
 
     private void startIpcLoop() {

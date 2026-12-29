@@ -95,7 +95,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.vulkan=freedreno
 
 # AIDL audio HAL with G0345D mainline policy: Speaker (MM1/TFA9890),
-# Earpiece (MM3/WCD9335 EAR), Built-In Mic (AMIC5 primary recording mic).
+# Earpiece (MM3/WCD9335 EAR), Built-In Mic (AMIC5 primary, AMIC6 speaker mic).
 # Device addresses pin each policy port to its ALSA PCM device.
 PRODUCT_COPY_FILES += \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
@@ -114,7 +114,8 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/init.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.qcom.rc \
     $(LOCAL_PATH)/rootdir/etc/init.mainline.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.mainline.usb.rc \
     $(LOCAL_PATH)/rootdir/etc/ueventd.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc \
-    $(LOCAL_PATH)/rootdir/bin/g0345d-audio-init.sh:$(TARGET_COPY_OUT_VENDOR)/bin/g0345d-audio-init.sh
+    $(LOCAL_PATH)/rootdir/bin/g0345d-audio-init.sh:$(TARGET_COPY_OUT_VENDOR)/bin/g0345d-audio-init.sh \
+    $(LOCAL_PATH)/rootdir/bin/g0345d-audio-mic-route.sh:$(TARGET_COPY_OUT_VENDOR)/bin/g0345d-audio-mic-route.sh
 
 # QCA6174 Wi-Fi / Bluetooth firmware (ath10k + hci_qca).
 # board.bin is G0345D's stock bdwlan30_ch0.bin; do not ship board-2.bin so

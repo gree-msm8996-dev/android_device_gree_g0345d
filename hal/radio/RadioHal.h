@@ -37,6 +37,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
 #define RLOG_TAG "RadioG0345D"
 #define RLOGI(...) __android_log_print(ANDROID_LOG_INFO,  RLOG_TAG, __VA_ARGS__)
@@ -400,7 +401,9 @@ public:
 
 private:
     void updateVoiceAudioFromCalls(bool hasAudioCall, bool isVolte);
+    bool startVoiceAudioLocked(bool isVolte, const std::string& route);
     void closeVoiceAudioLocked();
+    void voiceRouteMonitorLoop();
 
     QmiClient& qmi_;
     ImsDcmManager* imsDcm_ = nullptr;
@@ -415,6 +418,7 @@ private:
     std::atomic<uint8_t> lastIncomingCallType_{0};
     bool voiceAudioActive_ = false;
     bool voiceAudioIsVolte_ = false;
+    std::string voiceAudioRoute_ = "earpiece";
     int voiceRxFd_ = -1;
     int voiceTxFd_ = -1;
 };

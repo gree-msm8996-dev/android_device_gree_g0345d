@@ -12,8 +12,6 @@
         <item>Speaker</item>
         <item>Earpiece</item>
         <item>Built-In Mic</item>
-        <item>Telephony Tx</item>
-        <item>Telephony Rx</item>
         <item>FM Tuner</item>
     </attachedDevices>
     <defaultOutputDevice>Speaker</defaultOutputDevice>
@@ -24,17 +22,6 @@
                      channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
         </mixPort>
         <mixPort name="primary input" role="sink">
-            <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
-                     samplingRates="8000 11025 16000 32000 44100 48000"
-                     channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
-        </mixPort>
-
-        <mixPort name="telephony_tx" role="source">
-            <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
-                     samplingRates="8000 11025 16000 32000 44100 48000"
-                     channelMasks="AUDIO_CHANNEL_OUT_MONO AUDIO_CHANNEL_OUT_STEREO"/>
-        </mixPort>
-        <mixPort name="telephony_rx" role="sink">
             <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
                      samplingRates="8000 11025 16000 32000 44100 48000"
                      channelMasks="AUDIO_CHANNEL_IN_MONO AUDIO_CHANNEL_IN_STEREO"/>
@@ -53,13 +40,9 @@
         <devicePort tagName="Earpiece" type="AUDIO_DEVICE_OUT_EARPIECE" role="sink"
                     address="CARD_0_DEV_2">
         </devicePort>
-        <devicePort tagName="Telephony Tx" type="AUDIO_DEVICE_OUT_TELEPHONY_TX" role="sink">
-        </devicePort>
 
         <devicePort tagName="Built-In Mic" type="AUDIO_DEVICE_IN_BUILTIN_MIC" role="source"
                     address="CARD_0_DEV_1">
-        </devicePort>
-        <devicePort tagName="Telephony Rx" type="AUDIO_DEVICE_IN_TELEPHONY_RX" role="source">
         </devicePort>
 
         <devicePort tagName="FM Tuner" type="AUDIO_DEVICE_IN_FM_TUNER" role="source">
@@ -72,11 +55,6 @@
                sources="primary output"/>
         <route type="mix" sink="primary input"
                sources="Built-In Mic"/>
-
-        <route type="mix" sink="telephony_rx"
-               sources="Telephony Rx"/>
-        <route type="mix" sink="Telephony Tx"
-               sources="telephony_tx"/>
 
         <route type="mix" sink="fm_tuner"
                sources="FM Tuner"/>

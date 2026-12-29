@@ -14,6 +14,7 @@
 
 #include <arpa/inet.h>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -29,6 +30,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 
 #ifndef AF_QIPCRTR
@@ -825,6 +827,16 @@ ScopedAStatus RadioDataImpl::responseAcknowledgement() { return ok(); }
 // ==================== RadioVoiceImpl (QMI VOICE service 9 + VoLTE + q6voice) ====================
 namespace {
 
+std::string readCallRoute() {
+    std::ifstream routeFile("/dev/g0345d_call_route");
+    std::string route;
+    if (routeFile >> route) {
+        if (route.find("speaker") != std::string::npos) return "speaker";
+        if (route.find("earpiece") != std::string::npos) return "earpiece";
+    }
+    return "earpiece";
+}
+
 void runTinymix(const char* ctrl, const char* val) {
     pid_t pid = fork();
     if (pid == 0) {
@@ -847,6 +859,40 @@ void runTinymix(const char* ctrl, const char* val) {
         int st = 0;
         waitpid(pid, &st, 0);
     }
+}
+
+void runAudioMicRoute(const char* route) {
+    pid_t pid = fork();
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDOUT_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            close(devnull);
+        }
+        char* const argv[] = {
+            const_cast<char*>("/vendor/bin/g0345d-audio-mic-route.sh"),
+            const_cast<char*>(route),
+            nullptr,
+        };
+        execv("/vendor/bin/g0345d-audio-mic-route.sh", argv);
+        _exit(127);
+    }
+    if (pid > 0) {
+        int st = 0;
+        waitpid(pid, &st, 0);
+        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+            RLOGW("q6voice: mic route %s failed (status=%d)", route, st);
+        }
+    }
+}
+
+int prepareVoicePcm(int fd, const char* devPath) {
+    if (ioctl(fd, SNDRV_PCM_IOCTL_PREPARE, 0) < 0) {
+        RLOGW("q6voice: PREPARE(%s) failed: %s", devPath, strerror(errno));
+        return -1;
+    }
+    return 0;
 }
 
 void setMaskInterval(struct snd_mask* m, unsigned int minVal, unsigned int maxVal) {
@@ -1002,7 +1048,9 @@ std::vector<Call> parseVoiceCalls(const std::vector<TlvView>& tlvs,
 }  // namespace
 
 RadioVoiceImpl::RadioVoiceImpl(QmiClient& qmi, ImsDcmManager* imsDcm)
-    : qmi_(qmi), imsDcm_(imsDcm) {}
+    : qmi_(qmi), imsDcm_(imsDcm) {
+    std::thread([this]() { voiceRouteMonitorLoop(); }).detach();
+}
 
 ScopedAStatus RadioVoiceImpl::setResponseFunctions(
     const std::shared_ptr<IRadioVoiceResponse>& resp,
@@ -1018,15 +1066,92 @@ void RadioVoiceImpl::closeVoiceAudioLocked() {
     if (voiceTxFd_ >= 0) { close(voiceTxFd_); voiceTxFd_ = -1; }
     if (voiceRxFd_ >= 0) { close(voiceRxFd_); voiceRxFd_ = -1; }
     if (voiceAudioActive_) {
-        if (voiceAudioIsVolte_) {
-            runTinymix("QUAT_MI2S_RX Voice Mixer VoLTE", "0");
-            runTinymix("VoLTE Capture Mixer SLIMBUS_0_TX", "0");
+        const bool speaker = (voiceAudioRoute_ == "speaker");
+        const char* rxCtrl;
+        if (speaker) {
+            rxCtrl = voiceAudioIsVolte_ ? "QUAT_MI2S_RX Voice Mixer VoLTE"
+                                        : "QUAT_MI2S_RX Voice Mixer CS-Voice";
         } else {
-            runTinymix("QUAT_MI2S_RX Voice Mixer CS-Voice", "0");
-            runTinymix("CS-Voice Capture Mixer SLIMBUS_0_TX", "0");
+            rxCtrl = voiceAudioIsVolte_ ? "SLIMBUS_0_RX Voice Mixer VoLTE"
+                                        : "SLIMBUS_0_RX Voice Mixer CS-Voice";
         }
-        RLOGI("q6voice: closed %s call audio", voiceAudioIsVolte_ ? "VoLTE" : "CS-Voice");
+        runTinymix(rxCtrl, "0");
+        runTinymix(voiceAudioIsVolte_ ? "VoLTE Capture Mixer SLIMBUS_0_TX"
+                                      : "CS-Voice Capture Mixer SLIMBUS_0_TX", "0");
+        RLOGI("q6voice: closed %s %s call audio",
+              speaker ? "speaker" : "earpiece",
+              voiceAudioIsVolte_ ? "VoLTE" : "CS-Voice");
         voiceAudioActive_ = false;
+    }
+    runAudioMicRoute("record");
+}
+
+bool RadioVoiceImpl::startVoiceAudioLocked(bool isVolte, const std::string& route) {
+    const bool speaker = (route == "speaker");
+    const char* rxCtrl;
+    if (speaker) {
+        rxCtrl = isVolte ? "QUAT_MI2S_RX Voice Mixer VoLTE"
+                         : "QUAT_MI2S_RX Voice Mixer CS-Voice";
+    } else {
+        rxCtrl = isVolte ? "SLIMBUS_0_RX Voice Mixer VoLTE"
+                         : "SLIMBUS_0_RX Voice Mixer CS-Voice";
+    }
+    const char* capCtrl = isVolte ? "VoLTE Capture Mixer SLIMBUS_0_TX"
+                                  : "CS-Voice Capture Mixer SLIMBUS_0_TX";
+    const char* rxDev = isVolte ? "/dev/snd/pcmC0D9p" : "/dev/snd/pcmC0D8p";
+    const char* txDev = isVolte ? "/dev/snd/pcmC0D9c" : "/dev/snd/pcmC0D8c";
+
+    runAudioMicRoute(speaker ? "speaker" : "earpiece");
+    runTinymix(rxCtrl, "1");
+    runTinymix(capCtrl, "1");
+    int rxFd = openVoicePcm(rxDev);
+    if (rxFd < 0) {
+        runTinymix(rxCtrl, "0");
+        runTinymix(capCtrl, "0");
+        runAudioMicRoute("record");
+        return false;
+    }
+    int txFd = openVoicePcm(txDev);
+    if (txFd < 0) {
+        close(rxFd);
+        runTinymix(rxCtrl, "0");
+        runTinymix(capCtrl, "0");
+        runAudioMicRoute("record");
+        return false;
+    }
+    /* open() boots q6voice (both FE streams open => CVP/MVM path start).
+     * PREPARE is what issues DAPM STREAM_START and DPCM BE prepare so that
+     * q6afe-dai starts SLIMBUS_0_RX/QUAT_MI2S_RX and SLIMBUS_0_TX ports. */
+    if (prepareVoicePcm(rxFd, rxDev) < 0 || prepareVoicePcm(txFd, txDev) < 0) {
+        close(txFd);
+        close(rxFd);
+        runTinymix(rxCtrl, "0");
+        runTinymix(capCtrl, "0");
+        runAudioMicRoute("record");
+        return false;
+    }
+    voiceRxFd_ = rxFd;
+    voiceTxFd_ = txFd;
+    voiceAudioActive_ = true;
+    voiceAudioIsVolte_ = isVolte;
+    voiceAudioRoute_ = speaker ? "speaker" : "earpiece";
+    RLOGI("q6voice: started %s %s call audio (%s rx=%d tx=%d)",
+          speaker ? "speaker" : "earpiece",
+          isVolte ? "VoLTE" : "CS-Voice", rxDev, rxFd, txFd);
+    return true;
+}
+
+void RadioVoiceImpl::voiceRouteMonitorLoop() {
+    while (true) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::lock_guard<std::mutex> alk(audioMu_);
+        if (!voiceAudioActive_) continue;
+        std::string route = readCallRoute();
+        if (route == voiceAudioRoute_) continue;
+        bool isVolte = voiceAudioIsVolte_;
+        RLOGI("q6voice: route change %s -> %s", voiceAudioRoute_.c_str(), route.c_str());
+        closeVoiceAudioLocked();
+        startVoiceAudioLocked(isVolte, route);
     }
 }
 
@@ -1036,36 +1161,11 @@ void RadioVoiceImpl::updateVoiceAudioFromCalls(bool hasAudioCall, bool isVolte) 
         if (voiceAudioActive_) closeVoiceAudioLocked();
         return;
     }
-    if (voiceAudioActive_ && voiceAudioIsVolte_ == isVolte) return;
+    std::string route = readCallRoute();
+    if (voiceAudioActive_ && voiceAudioIsVolte_ == isVolte &&
+        voiceAudioRoute_ == route) return;
     if (voiceAudioActive_) closeVoiceAudioLocked();
-
-    const char* rxDev = isVolte ? "/dev/snd/pcmC0D9p" : "/dev/snd/pcmC0D8p";
-    const char* txDev = isVolte ? "/dev/snd/pcmC0D9c" : "/dev/snd/pcmC0D8c";
-    if (isVolte) {
-        runTinymix("QUAT_MI2S_RX Voice Mixer VoLTE", "1");
-        runTinymix("VoLTE Capture Mixer SLIMBUS_0_TX", "1");
-    } else {
-        runTinymix("QUAT_MI2S_RX Voice Mixer CS-Voice", "1");
-        runTinymix("CS-Voice Capture Mixer SLIMBUS_0_TX", "1");
-    }
-    int rxFd = openVoicePcm(rxDev);
-    if (rxFd < 0) {
-        if (isVolte) {
-            runTinymix("QUAT_MI2S_RX Voice Mixer VoLTE", "0");
-            runTinymix("VoLTE Capture Mixer SLIMBUS_0_TX", "0");
-        } else {
-            runTinymix("QUAT_MI2S_RX Voice Mixer CS-Voice", "0");
-            runTinymix("CS-Voice Capture Mixer SLIMBUS_0_TX", "0");
-        }
-        return;
-    }
-    int txFd = openVoicePcm(txDev);
-    voiceRxFd_ = rxFd;
-    voiceTxFd_ = txFd;
-    voiceAudioActive_ = true;
-    voiceAudioIsVolte_ = isVolte;
-    RLOGI("q6voice: started %s call audio (%s rx=%d tx=%d)",
-          isVolte ? "VoLTE" : "CS-Voice", rxDev, rxFd, txFd);
+    startVoiceAudioLocked(isVolte, route);
 }
 
 void RadioVoiceImpl::notifyCallStateChanged() {
