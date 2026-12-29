@@ -1,0 +1,5 @@
+service vendor.media.omx /vendor/bin/hw/android.hardware.media.omx@1.0-service.g0345d
+    class main
+    user media
+    group camera drmrpc mediadrm
+    ioprio rt 4

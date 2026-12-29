@@ -1,0 +1,28 @@
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+// Minimal vendor HIDL IOmx/default service (InputSurface provider only)
+cc_binary {
+    name: "android.hardware.media.omx@1.0-service.g0345d",
+    vendor: true,
+    relative_install_path: "hw",
+    init_rc: ["android.hardware.media.omx@1.0-service.g0345d.rc"],
+    vintf_fragments: ["android.hardware.media.omx@1.0-service.g0345d.xml"],
+    srcs: ["service.cpp"],
+    shared_libs: [
+        "android.hardware.graphics.bufferqueue@1.0",
+        "android.hardware.media.omx@1.0",
+        "libcutils",
+        "libhidlbase",
+        "liblog",
+        "libstagefright_bufferqueue_helper_novndk",
+        "libutils",
+    ],
+    cflags: [
+        "-O2",
+        "-Wall",
+        "-Wno-unused-parameter",
+        "-Wno-deprecated-declarations",
+    ],
+}
