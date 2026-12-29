@@ -77,7 +77,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.vulkan=freedreno
 
 # AIDL audio HAL with G0345D mainline policy: Speaker (MM1/TFA9890),
-# Earpiece (MM3/WCD9335 EAR), Built-In Mic (MM2/WCD9335 AMIC6).
+# Earpiece (MM3/WCD9335 EAR), Built-In Mic (AMIC5 primary recording mic).
 # Device addresses pin each policy port to its ALSA PCM device.
 PRODUCT_COPY_FILES += \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
@@ -242,7 +242,8 @@ PRODUCT_PACKAGES += \
     g0345d-autobrightness-overlay \
     g0345d-gesture-nav-overlay
 PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml
+    frameworks/native/data/etc/android.hardware.sensor.light.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.light.xml \
+    frameworks/native/data/etc/android.hardware.sensor.proximity.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.proximity.xml
 
 # Legacy HIDL runtime required by camera provider 2.4. Keep installed
 # explicitly because PRODUCT_SHIPPING_API_LEVEL is not set to <=34.

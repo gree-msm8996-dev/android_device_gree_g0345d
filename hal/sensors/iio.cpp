@@ -66,6 +66,18 @@ static const IioDevice kKnown[] = {
          .maxRange = 30000.0f,
          .power = 0.2f,
          .fastest = 5},
+        {.name = "qcom-smgr-prox-light",
+         .type = SensorType::PROXIMITY,
+         .prefix = "in_proximity",
+         .model = "PA22A proximity sensor",
+         .vendor = "TXC",
+         /* qcom_smgr reports 0 when covered and 0.05 m (range<<16)
+          * otherwise; sysfs scale is 1/65536, so multiply by 100 to
+          * report Android's centimetres (0 near, 5 far). */
+         .toAndroid = 100.0f,
+         .maxRange = 5.0f,
+         .power = 0.2f,
+         .fastest = 10},
 };
 
 // Rates offered below the device's fastest (from the table: the driver has

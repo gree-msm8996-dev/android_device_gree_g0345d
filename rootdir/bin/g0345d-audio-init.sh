@@ -17,11 +17,21 @@ $TINYMIX "RX INT0_1 MIX1 INP0" "RX0"
 $TINYMIX "RX INT0 DEM MUX" "CLSH_DSM_OUT"
 $TINYMIX "EAR PA Volume" 4
 
-# Built-in microphone: MultiMedia2 (PCM1) -> SLIMBUS_0_TX -> AIF1_CAP ->
-# SLIM TX7 -> DEC7 -> ADC7 -> AMIC6 (Gree family main analog microphone).
+# Built-in microphone recording path (matching stock G0345D
+# mixer_paths_tasha.xml): adc5/AMIC5 is the primary/bottom recording mic,
+# adc6/AMIC6 is the secondary/speaker-side mic.  Enable the AMIC5 chain on
+# SLIM TX5 for recording and keep the legacy TX7 chain configured.
+# The AIDL HAL opens MultiMedia1 capture for the primary input; keep
+# MultiMedia2 as well for the legacy capture device.
+$TINYMIX "MultiMedia1 Mixer SLIMBUS_0_TX" 1
 $TINYMIX "MultiMedia2 Mixer SLIMBUS_0_TX" 1
-$TINYMIX "AIF1_CAP Mixer SLIM TX7" 1
+$TINYMIX "SLIM TX5 MUX" "DEC5"
+$TINYMIX "ADC MUX5" "AMIC"
+$TINYMIX "AMIC MUX5" "ADC5"
 $TINYMIX "SLIM TX7 MUX" "DEC7"
 $TINYMIX "ADC MUX7" "AMIC"
 $TINYMIX "AMIC MUX7" "ADC6"
-$TINYMIX "ADC6 Volume" 12
+$TINYMIX "AIF1_CAP Mixer SLIM TX7" 0
+$TINYMIX "AIF1_CAP Mixer SLIM TX5" 1
+$TINYMIX "ADC5 Volume" 18
+$TINYMIX "ADC6 Volume" 18

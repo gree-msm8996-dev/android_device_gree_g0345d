@@ -35,7 +35,7 @@ using ::android::hardware::sensors::V1_0::SensorFlagBits;
 using ::android::hardware::sensors::V1_0::SensorStatus;
 
 static bool isOnChange(SensorType t) {
-    return t == SensorType::LIGHT;
+    return t == SensorType::LIGHT || t == SensorType::PROXIMITY;
 }
 
 IioSensor::IioSensor(int32_t handle, ISensorsEventCallback* callback, const IioDevice& dev)
@@ -57,6 +57,9 @@ IioSensor::IioSensor(int32_t handle, ISensorsEventCallback* callback, const IioD
             break;
         case SensorType::LIGHT:
             mInfo.typeAsString = SENSOR_STRING_TYPE_LIGHT;
+            break;
+        case SensorType::PROXIMITY:
+            mInfo.typeAsString = SENSOR_STRING_TYPE_PROXIMITY;
             break;
         default:
             break;
