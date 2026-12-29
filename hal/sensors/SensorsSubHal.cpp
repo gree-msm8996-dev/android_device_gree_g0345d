@@ -21,6 +21,7 @@
 #include <log/log.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <cstdio>
 #include <sstream>
 
@@ -39,8 +40,32 @@ namespace android::hardware::sensors::V2_1::subhal::implementation {
 using ::android::hardware::Void;
 
 SensorsSubHal::SensorsSubHal() {
+    // The SLPI and qcom_smgr probe asynchronously; wait for all six sensors
+    // (accel, gyro, mag, light, proximity, Hall) before publishing the list,
+    // like the mainline sensors HAL's wait_for_sensors.  If one is genuinely
+    // missing, keep whatever was found after the timeout so boot continues.
+    constexpr size_t kExpectedSensors = 6;
+    constexpr auto kWaitTimeout = std::chrono::seconds(10);
+    const auto start = std::chrono::steady_clock::now();
+    std::vector<IioDevice> devices;
+    for (int attempt = 1;; attempt++) {
+        devices = iioFindSensors();
+        if (devices.size() >= kExpectedSensors) break;
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        if (elapsed >= kWaitTimeout) {
+            ALOGW("Only %zu of %zu expected sensors found after %lld ms; continuing",
+                  devices.size(), kExpectedSensors,
+                  static_cast<long long>(
+                          std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()));
+            break;
+        }
+        ALOGI("Found %zu of %zu expected sensors, retrying in 500 ms (attempt %d)",
+              devices.size(), kExpectedSensors, attempt);
+        usleep(500000);
+    }
+
     int32_t handle = 1;
-    for (const auto& dev : iioFindSensors()) {
+    for (const auto& dev : devices) {
         auto s = std::make_unique<IioSensor>(handle, this, dev);
         s->start();
         mSensors[handle++] = std::move(s);

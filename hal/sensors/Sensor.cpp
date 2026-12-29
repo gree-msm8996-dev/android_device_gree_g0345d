@@ -34,8 +34,25 @@ using ::android::hardware::sensors::V1_0::MetaDataEventType;
 using ::android::hardware::sensors::V1_0::SensorFlagBits;
 using ::android::hardware::sensors::V1_0::SensorStatus;
 
+// Qualcomm's stock Hall effect sensor type in sensors.ssc.SensorType is a
+// vendor-private value >= TYPE_DEVICE_PRIVATE_BASE.
+static constexpr int32_t kHallSensorType = 0x1FA2648;
+static constexpr int64_t kTimestampSanityNs = 2'000'000'000LL;
+
+static bool isHall(SensorType t) {
+    return static_cast<int32_t>(t) == kHallSensorType;
+}
+
 static bool isOnChange(SensorType t) {
-    return t == SensorType::LIGHT || t == SensorType::PROXIMITY;
+    return t == SensorType::LIGHT || t == SensorType::PROXIMITY || isHall(t);
+}
+
+// Android's SensorManager.getDefaultSensor() asks for a wake-up sensor for
+// TYPE_PROXIMITY (and stock marks Hall as WAKE_UP).  Without WAKE_UP,
+// getDefaultSensor(TYPE_PROXIMITY) returns null and apps/PowerManager never
+// see the proximity sensor even though it is listed by SensorService.
+static bool isWakeUp(SensorType t) {
+    return t == SensorType::PROXIMITY || isHall(t);
 }
 
 IioSensor::IioSensor(int32_t handle, ISensorsEventCallback* callback, const IioDevice& dev)
@@ -62,6 +79,9 @@ IioSensor::IioSensor(int32_t handle, ISensorsEventCallback* callback, const IioD
             mInfo.typeAsString = SENSOR_STRING_TYPE_PROXIMITY;
             break;
         default:
+            if (isHall(dev.type)) {
+                mInfo.typeAsString = "com.qti.sensor.hall_effect";
+            }
             break;
     }
     mInfo.maxRange = dev.maxRange;
@@ -74,6 +94,9 @@ IioSensor::IioSensor(int32_t handle, ISensorsEventCallback* callback, const IioD
     mInfo.requiredPermission = "";
     mInfo.flags = static_cast<uint32_t>(isOnChange(dev.type) ? SensorFlagBits::ON_CHANGE_MODE
                                                              : SensorFlagBits::CONTINUOUS_MODE);
+    if (isWakeUp(dev.type)) {
+        mInfo.flags |= static_cast<uint32_t>(SensorFlagBits::WAKE_UP);
+    }
     mRate = dev.rates.back();
     mBuf.resize(dev.scanSize * 16);
     mFd = open(("/dev/iio:device" + std::to_string(dev.num)).c_str(), O_RDONLY | O_NONBLOCK);
@@ -176,7 +199,10 @@ void IioSensor::readEvents() {
         Event ev{};
         if (parse(mBuf.data() + off, &ev)) events.push_back(ev);
     }
-    if (!events.empty()) mCallback->postEvents(events, mCallback->createScopedWakelock(false));
+    if (!events.empty()) {
+        const bool wakeup = (mInfo.flags & static_cast<uint32_t>(SensorFlagBits::WAKE_UP)) != 0;
+        mCallback->postEvents(events, mCallback->createScopedWakelock(wakeup));
+    }
 }
 
 static double readChannel(const uint8_t* scan, const IioChannel& c) {
@@ -195,12 +221,25 @@ static double readChannel(const uint8_t* scan, const IioChannel& c) {
 bool IioSensor::parse(const uint8_t* scan, Event* ev) {
     ev->sensorHandle = mInfo.sensorHandle;
     ev->sensorType = mInfo.type;
-    if (mDev.timestampOffset >= 0 && mDev.boottime) {
-        int64_t ts;
+    const int64_t now = elapsedRealtimeNano();
+    int64_t ts = 0;
+    if (mDev.timestampOffset >= 0 && mDev.boottime &&
+        mDev.timestampOffset + (int)sizeof(ts) <= (int)mDev.scanSize) {
         memcpy(&ts, scan + mDev.timestampOffset, sizeof(ts));
+    }
+    // Only trust kernel timestamps on CLOCK_BOOTTIME that are sane; qcom_smgr
+    // produced 0 before it switched to iio_push_to_buffers_with_timestamp().
+    // Falling back to HAL timestamps keeps SensorService fusion working even
+    // if an older kernel or another backend returns an implausible value.
+    if (ts > 0 && ts >= now - kTimestampSanityNs && ts <= now + kTimestampSanityNs) {
         ev->timestamp = ts;
     } else {
-        ev->timestamp = elapsedRealtimeNano();
+        if (!mTimestampWarned) {
+            mTimestampWarned = true;
+            ALOGW("%s: implausible kernel timestamp %lld (now %lld), using HAL timestamp",
+                  mDev.name.c_str(), (long long)ts, (long long)now);
+        }
+        ev->timestamp = now;
     }
     const float k = mDev.scale * mDev.toAndroid;
 
@@ -209,7 +248,11 @@ bool IioSensor::parse(const uint8_t* scan, Event* ev) {
         if (isOnChange(mInfo.type) && mHaveLast && v == mLast) return false;
         mHaveLast = true;
         mLast = v;
-        ev->u.scalar = v;
+        if (isHall(mInfo.type)) {
+            ev->u.data[0] = v;
+        } else {
+            ev->u.scalar = v;
+        }
         return true;
     }
     if (mDev.data.size() < 3) return false;

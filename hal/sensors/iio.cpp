@@ -72,12 +72,27 @@ static const IioDevice kKnown[] = {
          .model = "PA22A proximity sensor",
          .vendor = "TXC",
          /* qcom_smgr reports 0 when covered and 0.05 m (range<<16)
-          * otherwise; sysfs scale is 1/65536, so multiply by 100 to
-          * report Android's centimetres (0 near, 5 far). */
-         .toAndroid = 100.0f,
-         .maxRange = 5.0f,
+          * otherwise; sysfs scale is 1/65536.  Match the stock G0345D
+          * HAL's patched far distance of 5.25 cm (> Android's 5.0 cm
+          * DisplayPowerProximityStateController threshold) and max range
+          * 5.25 so an uncovered sensor is never treated as "near". */
+         .toAndroid = 105.0f,
+         .maxRange = 5.25f,
          .power = 0.2f,
          .fastest = 10},
+        {.name = "qcom-smgr-hall-effect",
+         /* Stock G0345D sensors.ssc HallEffect type; vendor-private range. */
+         .type = static_cast<SensorType>(0x1FA2648),
+         /* Kernel exposes Hall as an IIO proximity scalar (16.16 fixed
+          * point); sysfs scale is 1/65536, giving the stock 0..1 value
+          * and 1/65536 resolution. */
+         .prefix = "in_proximity",
+         .model = "BU52053NVX Hall Effect",
+         .vendor = "ROHM",
+         .toAndroid = 1.0f,
+         .maxRange = 1.0f,
+         .power = 0.05f,
+         .fastest = 5},
 };
 
 // Rates offered below the device's fastest (from the table: the driver has

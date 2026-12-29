@@ -75,6 +75,7 @@ class IioSensor {
     std::vector<uint8_t> mBuf;
     bool mHaveLast = false;  // on-change: the last value reported
     float mLast = 0;
+    bool mTimestampWarned = false;
     SensorThread mThread;
 };
 

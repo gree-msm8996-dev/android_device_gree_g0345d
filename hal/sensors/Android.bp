@@ -4,7 +4,7 @@
 //
 // The sensors behind the SLPI (accelerometer, gyroscope, magnetometer,
 // light), which the kernel's qcom_smgr driver shows as IIO devices, as a
-// sub-HAL of AOSP's AIDL sensors multihal (android.hardware.sensors-
+// sub-HAL of AOSP's HIDL sensors 2.1 multihal (android.hardware.sensors-
 // service.multihal loads it from vendor/etc/sensors/hals.conf). The
 // sensor class and thread come from AOSP's IIO sub-HAL in
 // device/google/trout/hal/sensors/2.1.
