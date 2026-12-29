@@ -6,11 +6,14 @@
 #include <SimpleC2Interface.h>
 #include <util/C2InterfaceHelper.h>
 
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace android {
@@ -22,6 +25,7 @@ struct VenusCodecInfo {
     C2Config::profile_t defaultProfile;
     C2Config::level_t defaultLevel;
     std::vector<uint32_t> profiles;
+    std::vector<uint32_t> levels;
 };
 
 const std::vector<VenusCodecInfo> &GetVenusCodecInfos();
@@ -85,20 +89,42 @@ private:
         bool queued = false;
     };
 
+    struct CapSlot {
+        void *ptr = nullptr;
+        size_t len = 0;
+        bool queued = false;
+        std::shared_ptr<C2GraphicBlock> block;
+        int dmabufFd = -1;
+        size_t dmabufLen = 0;
+    };
+
+    struct PendingMeta {
+        uint64_t frameIndex = 0;
+        uint64_t timestamp = 0;
+        uint32_t flags = 0;
+        bool readyForAsyncFinish = false;
+        uint64_t queuedWallNs = 0;
+    };
+
     bool openDevice();
     void closeDevice();
-    bool setupCapture();
+    void setDecoderFps(uint32_t fps);
+    void wakeCapThread();
+    void startCapThread();
+    void stopCapThread();
+    void pauseCapThread();
+    void resumeCapThread();
+    void capThreadLoop();
+    bool hasEmptyCapSlotLocked() const;
+    bool setupCapture(const std::shared_ptr<C2BlockPool> &pool);
+    bool queueCapDmabufSlot(uint32_t idx, std::shared_ptr<C2GraphicBlock> block);
+    bool refillCaptureBlocksAsync(const std::shared_ptr<C2BlockPool> &pool);
     void unmapCapture();
-    void drainEventsAndOutput(const std::shared_ptr<C2BlockPool> &pool,
-                              const std::unique_ptr<C2Work> &currentWork,
-                              bool waitForEos,
-                              bool eosMode);
-    bool handleSourceChange();
-    bool emitDecodedFrame(uint32_t bufIdx, uint32_t bytesused, uint64_t tsUs,
-                          uint32_t v4l2Flags,
-                          const std::shared_ptr<C2BlockPool> &pool,
-                          const std::unique_ptr<C2Work> &currentWork,
-                          bool isEos);
+    bool handleSourceChange(const std::shared_ptr<C2BlockPool> &pool);
+    bool emitDecodedFrameAsync(uint32_t bufIdx, uint32_t bytesused, uint64_t tsUs,
+                               uint32_t v4l2Flags,
+                               const std::shared_ptr<C2BlockPool> &pool);
+    void finishEosIfPending();
     int findFreeOutputBuf();
     void reclaimOutputBufs();
 
@@ -106,8 +132,11 @@ private:
     std::shared_ptr<VenusDecIntf> mIntf;
 
     int mFd = -1;
+    int mWakeFd = -1;
     bool mOutStreaming = false;
     bool mCapStreaming = false;
+    bool mUseCapDmabuf = false;
+    bool mCapNeedsRestart = false;
     bool mSentStop = false;
     bool mSignalledError = false;
     bool mPendingSizeUpdate = false;
@@ -120,19 +149,28 @@ private:
     uint32_t mCropTop = 0;
     uint32_t mStride = 320;
     uint32_t mSliceHeight = 240;
+    uint32_t mCapSizeImage = 0;
 
     std::vector<MmapBuf> mOutBufs;
-    std::vector<MmapBuf> mCapBufs;
+    std::vector<CapSlot> mCapBufs;
     std::vector<uint8_t> mSavedCsd;
     bool mNeedCsdPrepend = true;
     uint64_t mInFrameCount = 0;
     uint64_t mOutFrameCount = 0;
+    uint64_t mLastLogWallNs = 0;
+    uint64_t mLastLogFrames = 0;
 
-    struct PendingMeta {
-        uint64_t frameIndex;
-        uint64_t timestamp;
-        uint32_t flags;
-    };
+    std::mutex mMutex;
+    std::condition_variable mCapCv;
+    std::thread mCapThread;
+    bool mCapStopReq = false;
+    bool mCapPauseReq = false;
+    bool mCapPaused = false;
+    bool mInProcess = false;
+    bool mEosPending = false;
+    bool mEosComplete = false;
+    uint64_t mEosFrameIndex = 0;
+    std::shared_ptr<C2BlockPool> mPool;
     std::deque<PendingMeta> mPendingFrames;
 };
 
