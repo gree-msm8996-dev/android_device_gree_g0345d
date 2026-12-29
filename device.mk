@@ -296,13 +296,14 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/init.camera.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.camera.rc
 
-# Venus V4L2 hardware video decoder (Codec2 AIDL HAL), OMX InputSurface shim, and firmware
+# Venus V4L2 hardware video codec (Codec2 AIDL HAL), OMX InputSurface shim, and firmware
 PRODUCT_PACKAGES += \
     android.hardware.media.c2-service.venus \
     android.hardware.media.omx@1.0-service.g0345d
 
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/hal/c2venus/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \
+    $(LOCAL_PATH)/hal/c2venus/media_profiles_V1_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/venus.mdt:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/venus.mdt \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/venus.b00:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/venus.b00 \
     $(LOCAL_PATH)/prebuilt/firmware/qcom/msm8996/gree/g0345d/venus.b01:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/msm8996/gree/g0345d/venus.b01 \

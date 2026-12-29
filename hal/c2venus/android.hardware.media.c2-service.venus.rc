@@ -1,6 +1,7 @@
 on init
     setprop media.c2.hal.selection aidl
     setprop debug.c2.use_dmabufheaps 1
+    setprop media.settings.xml /vendor/etc/media_profiles_V1_0.xml
 
 service vendor.media.c2-venus /vendor/bin/hw/android.hardware.media.c2-service.venus
     class hal

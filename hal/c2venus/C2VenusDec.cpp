@@ -300,12 +300,52 @@ C2VenusDec::~C2VenusDec() {
     onRelease();
 }
 
+static bool decSupportsFmt(int fd, uint32_t bufType, uint32_t pixfmt) {
+    struct v4l2_fmtdesc desc = {};
+    desc.type = bufType;
+    for (uint32_t i = 0; i < 32; ++i) {
+        desc.index = i;
+        if (xioctl(fd, VIDIOC_ENUM_FMT, &desc) < 0) break;
+        if (desc.pixelformat == pixfmt) return true;
+    }
+    return false;
+}
+
 bool C2VenusDec::openDevice() {
     if (mFd >= 0) return true;
 
-    mFd = open("/dev/video0", O_RDWR | O_NONBLOCK);
+    for (int i = 0; i < 32; ++i) {
+        char path[32];
+        snprintf(path, sizeof(path), "/dev/video%d", i);
+        int fd = open(path, O_RDWR | O_NONBLOCK);
+        if (fd < 0) continue;
+
+        struct v4l2_capability cap = {};
+        bool match = false;
+        if (xioctl(fd, VIDIOC_QUERYCAP, &cap) == 0) {
+            uint32_t caps = (cap.capabilities & V4L2_CAP_DEVICE_CAPS)
+                                ? cap.device_caps
+                                : cap.capabilities;
+            bool isM2M = (caps & V4L2_CAP_VIDEO_M2M_MPLANE) != 0;
+            bool isVenus = strstr(reinterpret_cast<const char *>(cap.driver), "venus") != nullptr;
+            if (isM2M && isVenus &&
+                decSupportsFmt(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, mInfo.v4l2PixFmt) &&
+                decSupportsFmt(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, V4L2_PIX_FMT_NV12)) {
+                match = true;
+            }
+        }
+        if (match) {
+            mFd = fd;
+            ALOGI("Opened Venus decoder %s for %s (driver=%s card=%s)",
+                  path, mInfo.name,
+                  reinterpret_cast<const char *>(cap.driver),
+                  reinterpret_cast<const char *>(cap.card));
+            break;
+        }
+        close(fd);
+    }
     if (mFd < 0) {
-        ALOGE("open(/dev/video0) failed: %s", strerror(errno));
+        ALOGE("No Venus V4L2 decoder node found for %s (pixfmt=0x%x)", mInfo.name, mInfo.v4l2PixFmt);
         return false;
     }
 

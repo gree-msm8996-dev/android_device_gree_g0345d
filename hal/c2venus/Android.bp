@@ -11,6 +11,7 @@ cc_binary {
 
     srcs: [
         "C2VenusDec.cpp",
+        "C2VenusEnc.cpp",
         "VenusComponentStore.cpp",
         "service.cpp",
     ],

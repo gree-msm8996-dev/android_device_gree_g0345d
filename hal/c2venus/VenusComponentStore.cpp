@@ -1,6 +1,7 @@
 #define LOG_TAG "VenusComponentStore"
 
 #include "C2VenusDec.h"
+#include "C2VenusEnc.h"
 
 #include <C2Component.h>
 #include <C2PlatformSupport.h>
@@ -27,6 +28,15 @@ public:
             t->mediaType = info.mediaType;
             mTraits.push_back(t);
         }
+        for (const auto &info : GetVenusEncCodecInfos()) {
+            auto t = std::make_shared<C2Component::Traits>();
+            t->name = info.name;
+            t->domain = C2Component::DOMAIN_VIDEO;
+            t->kind = C2Component::KIND_ENCODER;
+            t->rank = 10; // Prefer hardware Venus over software codecs (rank >= 0x100)
+            t->mediaType = info.mediaType;
+            mTraits.push_back(t);
+        }
     }
 
     ~VenusComponentStore() override = default;
@@ -35,21 +45,34 @@ public:
 
     c2_status_t createComponent(
             C2String name, std::shared_ptr<C2Component> *const component) override {
-        const VenusCodecInfo *info = FindVenusCodecInfo(name);
-        if (!info) return C2_NOT_FOUND;
-        auto intf = std::make_shared<VenusDecIntf>(mReflector, *info);
-        *component = std::make_shared<C2VenusDec>(*info, nextId(), intf);
-        ALOGI("Created Venus decoder component: %s", name.c_str());
-        return C2_OK;
+        if (const VenusCodecInfo *info = FindVenusCodecInfo(name)) {
+            auto intf = std::make_shared<VenusDecIntf>(mReflector, *info);
+            *component = std::make_shared<C2VenusDec>(*info, nextId(), intf);
+            ALOGI("Created Venus decoder component: %s", name.c_str());
+            return C2_OK;
+        }
+        if (const VenusEncCodecInfo *encInfo = FindVenusEncCodecInfo(name)) {
+            auto intf = std::make_shared<VenusEncIntf>(mReflector, *encInfo);
+            *component = std::make_shared<C2VenusEnc>(*encInfo, nextId(), intf);
+            ALOGI("Created Venus encoder component: %s", name.c_str());
+            return C2_OK;
+        }
+        return C2_NOT_FOUND;
     }
 
     c2_status_t createInterface(
             C2String name, std::shared_ptr<C2ComponentInterface> *const interface) override {
-        const VenusCodecInfo *info = FindVenusCodecInfo(name);
-        if (!info) return C2_NOT_FOUND;
-        auto intf = std::make_shared<VenusDecIntf>(mReflector, *info);
-        *interface = std::make_shared<SimpleC2Interface<VenusDecIntf>>(info->name, nextId(), intf);
-        return C2_OK;
+        if (const VenusCodecInfo *info = FindVenusCodecInfo(name)) {
+            auto intf = std::make_shared<VenusDecIntf>(mReflector, *info);
+            *interface = std::make_shared<SimpleC2Interface<VenusDecIntf>>(info->name, nextId(), intf);
+            return C2_OK;
+        }
+        if (const VenusEncCodecInfo *encInfo = FindVenusEncCodecInfo(name)) {
+            auto intf = std::make_shared<VenusEncIntf>(mReflector, *encInfo);
+            *interface = std::make_shared<SimpleC2Interface<VenusEncIntf>>(encInfo->name, nextId(), intf);
+            return C2_OK;
+        }
+        return C2_NOT_FOUND;
     }
 
     std::vector<std::shared_ptr<const C2Component::Traits>> listComponents() override {
