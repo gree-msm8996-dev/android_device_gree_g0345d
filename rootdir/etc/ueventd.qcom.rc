@@ -63,3 +63,7 @@ firmware_directories /vendor/firmware/
 /sys/class/leds/vibrator  activate    0664  system  system
 /sys/class/leds/vibrator  state       0664  system  system
 /sys/class/leds/vibrator  brightness  0664  system  system
+
+# NXP PN548 NFC and Raon IR character devices.
+/dev/nq-nci             0660   nfc      nfc
+/dev/remote_ctrl_dev    0660   system   system

@@ -31,6 +31,8 @@ on post-fs-data
     mkdir /data/misc/bluetooth 0770 bluetooth bluetooth
     mkdir /data/misc/bluedroid 0771 bluetooth bluetooth
     mkdir /data/vendor/bluetooth 0770 bluetooth bluetooth
+    mkdir /data/nfc 0770 nfc nfc encryption=Require
+    mkdir /data/nfc/param 0770 nfc nfc
     setprop vold.post_fs_data_done 1
 
 service vendor.audio-route /vendor/bin/g0345d-audio-init.sh

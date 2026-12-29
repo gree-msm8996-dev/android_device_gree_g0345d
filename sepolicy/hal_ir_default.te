@@ -1,0 +1,2 @@
+# Raon I2C consumer IR HAL.
+allow hal_ir_default remote_ctrl_device:chr_file rw_file_perms;

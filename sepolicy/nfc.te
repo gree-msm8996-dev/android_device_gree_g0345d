@@ -1,0 +1,8 @@
+# NXP PN548 NCI HAL (stock nfc_nci.gree.default.so) needs its firmware/config
+# and /data/nfc state.  It runs as hal_nfc_default, which already has the
+# standard system policy rule for nfc_device (/dev/nq-nci).
+typeattribute hal_nfc_default data_between_core_and_vendor_violators;
+allow hal_nfc_default vendor_file:dir r_dir_perms;
+allow hal_nfc_default vendor_file:file r_file_perms;
+allow hal_nfc_default nfc_data_file:dir rw_dir_perms;
+allow hal_nfc_default nfc_data_file:file create_file_perms;

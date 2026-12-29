@@ -35,6 +35,19 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.bluetooth.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth.xml \
     frameworks/native/data/etc/android.hardware.bluetooth_le.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.bluetooth_le.xml
 
+# NFC (NXP PN548 on BLSP2 QUP2) and Consumer IR (Raon I2C controller).
+PRODUCT_PACKAGES += \
+    android.hardware.ir@1.0-service.g0345d \
+    android.hardware.nfc@1.0-service \
+    android.hardware.nfc@1.0-impl
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.consumerir.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.consumerir.xml \
+    frameworks/native/data/etc/android.hardware.nfc.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.nfc.xml \
+    frameworks/native/data/etc/android.hardware.nfc.hce.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.nfc.hce.xml \
+    frameworks/native/data/etc/android.hardware.nfc.hcef.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.nfc.hcef.xml \
+    $(LOCAL_PATH)/nfc/libnfc-gree.conf:$(TARGET_COPY_OUT_VENDOR)/etc/libnfc-gree.conf
+
 # Wi-Fi: wpa_supplicant and hostapd on nl80211 (ath10k QCA6174).
 PRODUCT_PACKAGES += \
     wpa_supplicant \

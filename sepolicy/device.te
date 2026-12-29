@@ -1,0 +1,2 @@
+# Raon remote controller character device (/dev/remote_ctrl_dev).
+type remote_ctrl_device, dev_type;

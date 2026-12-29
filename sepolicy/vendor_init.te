@@ -1,4 +1,9 @@
 # placeholder
+typeattribute vendor_init data_between_core_and_vendor_violators;
 
 # /data/vendor/time used by TimeKeep (native restore + receiver offset file).
 type vendor_time_data_file, file_type, data_file_type;
+
+# NFC init creates /data/nfc owned by nfc:nfc.
+allow vendor_init nfc_data_file:dir { create_dir_perms r_dir_perms };
+allow vendor_init nfc_data_file:file create_file_perms;

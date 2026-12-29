@@ -15,3 +15,6 @@ persist.sys.usb.configfs=1
 # Media Codec2: select AIDL software codec store (lineage mainline default)
 media.c2.hal.selection=aidl
 debug.c2.use_dmabufheaps=1
+
+# NFC: NXP PN548 NCI HAL (stock nfc_nci.gree.default.so)
+ro.hardware.nfc_nci=gree.default
