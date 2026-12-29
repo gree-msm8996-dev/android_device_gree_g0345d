@@ -300,7 +300,10 @@ PRODUCT_COPY_FILES += \
 # Venus V4L2 hardware video codec (Codec2 AIDL HAL), OMX InputSurface shim, and firmware
 PRODUCT_PACKAGES += \
     android.hardware.media.c2-service.venus \
-    android.hardware.media.omx@1.0-service.g0345d
+    android.hardware.media.omx@1.0-service.g0345d \
+    libstagefright_bufferqueue_helper \
+    android.hidl.token@1.0-utils \
+    android.hidl.token@1.0
 
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/hal/c2venus/media_codecs.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_codecs.xml \

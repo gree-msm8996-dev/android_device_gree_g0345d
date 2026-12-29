@@ -16,7 +16,7 @@ cc_binary {
         "libcutils",
         "libhidlbase",
         "liblog",
-        "libstagefright_bufferqueue_helper_novndk",
+        "libstagefright_bufferqueue_helper",
         "libutils",
     ],
     cflags: [
