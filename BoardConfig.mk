@@ -83,6 +83,7 @@ WPA_SUPPLICANT_VERSION := VER_0_8_X
 # SELinux (permissive during initial mainline bring-up)
 BOARD_VENDOR_SEPOLICY_DIRS += external/minigbm/cros_gralloc/sepolicy
 BOARD_VENDOR_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy
+include hardware/sony/timekeep/sepolicy/SEPolicy.mk
 
 # VINTF
 DEVICE_MANIFEST_FILE := $(DEVICE_PATH)/vintf/manifest.xml

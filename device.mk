@@ -13,6 +13,11 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 # Soong namespaces for official mainline USB Gadget HAL APEX.
 PRODUCT_SOONG_NAMESPACES += hardware/mainline
 
+# TimeKeep: userspace persistence for the read-only PM8994 RTC
+# (hardware/sony/timekeep; restore runs in init, receiver stores on TIME_SET/SHUTDOWN).
+PRODUCT_PACKAGES += \
+    TimeKeep
+
 # Vendor package.
 $(call inherit-product, vendor/gree/g0345d/g0345d-vendor.mk)
 

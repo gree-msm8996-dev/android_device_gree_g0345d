@@ -1,1 +1,4 @@
 # placeholder
+
+# /data/vendor/time used by TimeKeep (native restore + receiver offset file).
+type vendor_time_data_file, file_type, data_file_type;

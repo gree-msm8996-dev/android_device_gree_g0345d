@@ -25,6 +25,9 @@ firmware_directories /vendor/firmware/
 # which run as system.
 /dev/iio:device*        0660   system   system
 
+# PMIC RTC, read and set by Android's SystemClockTime (system_server).
+/dev/rtc0               0640   system   system
+
 /sys/class/backlight/*  brightness  0664  system  system
 
 /sys/bus/iio/devices/iio:device*  buffer/enable  0664  system  system
