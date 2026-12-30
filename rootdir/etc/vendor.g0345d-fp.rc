@@ -1,0 +1,49 @@
+on init
+    symlink /dev/block/platform/soc@0/624000.ufshc /dev/block/bootdevice
+    chmod 0666 /dev/qseecom
+    chmod 0666 /dev/ion
+    chown system system /dev/goodix_fp
+    chmod 0660 /dev/goodix_fp
+
+on post-fs-data
+    mkdir /data/system/fingerprint 0770 system system
+    mkdir /data/system/fingerprint/calibration 0770 system system
+    mkdir /data/system/fingerprint/register 0770 system system
+    mkdir /data/system/fingerprint/match 0770 system system
+    mkdir /data/system/fingerprint/unmatch 0770 system system
+    mkdir /data/gf_data 0770 system system encryption=None
+    mkdir /data/goodix 0770 system system encryption=None
+    mkdir /data/system/users 0775 system system
+    mkdir /data/system/users/0 0775 system system
+    mkdir /data/system/users/0/fpdata 0770 system system
+    mkdir /data/vendor_de/0/fpdata 0770 system system
+    mkdir /mnt/vendor/persist/data 0770 system system
+    mkdir /mnt/vendor/persist/data/sfs 0770 system system
+
+on boot
+    chown system system /dev/goodix_fp
+    chmod 0660 /dev/goodix_fp
+    chmod 0666 /dev/qseecom
+    chmod 0666 /dev/ion
+    mkdir /data/system/users/0/fpdata 0770 system system
+    chown system system /data/system/users/0/fpdata
+    chmod 0770 /data/system/users/0/fpdata
+    chown system system /data/goodix
+    chmod 0770 /data/goodix
+    start vendor.qseecomd
+
+service vendor.qseecomd /vendor/bin/qseecomd
+    class core
+    user root
+    group root
+    task_profiles ServiceCapacityLow
+
+service vendor.gx_fpd /vendor/bin/gx_fpd
+    class main
+    user system
+    group system drmrpc
+
+service vendor.gx_fp_authd /vendor/bin/gx_fp_authd
+    class late_start
+    user system
+    group system

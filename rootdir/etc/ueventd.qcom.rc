@@ -67,3 +67,8 @@ firmware_directories /vendor/firmware/
 # NXP PN548 NFC and Raon IR character devices.
 /dev/nq-nci             0660   nfc      nfc
 /dev/remote_ctrl_dev    0660   system   system
+
+# QSEECom / ION / Goodix fingerprint character devices.
+/dev/qseecom            0666   system   drmrpc
+/dev/ion                0666   system   system
+/dev/goodix_fp          0660   system   system

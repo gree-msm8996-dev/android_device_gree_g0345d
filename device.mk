@@ -378,3 +378,13 @@ PRODUCT_PACKAGES += \
 
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.location.gps.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.gps.xml
+
+# Goodix Fingerprint (QSEECom + gx_fpd + HIDL 2.1 bridge + RRO)
+PRODUCT_PACKAGES += \
+    android.hardware.biometrics.fingerprint@2.0-service \
+    g0345d-fingerprint-overlay \
+    librpmb
+
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/rootdir/etc/vendor.g0345d-fp.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/vendor.g0345d-fp.rc \
+    frameworks/native/data/etc/android.hardware.fingerprint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.fingerprint.xml

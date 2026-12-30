@@ -1,0 +1,11 @@
+//
+// SPDX-FileCopyrightText: The LineageOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+cc_library_shared {
+    name: "librpmb",
+    vendor: true,
+    srcs: ["librpmb_shim.c"],
+    shared_libs: ["liblog"],
+}
