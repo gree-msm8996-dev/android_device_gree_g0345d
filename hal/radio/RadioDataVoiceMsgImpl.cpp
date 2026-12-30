@@ -1491,7 +1491,18 @@ ScopedAStatus RadioVoiceImpl::switchWaitingOrHoldingAndActive(int32_t serial) {
 }
 
 // ==================== RadioMessagingImpl (QMI WMS service 5) ====================
-RadioMessagingImpl::RadioMessagingImpl(QmiClient& qmi) : qmi_(qmi) {}
+RadioMessagingImpl::RadioMessagingImpl(QmiClient& qmi, ImsDcmManager* imsDcm)
+    : qmi_(qmi), imsDcm_(imsDcm) {}
+
+bool RadioMessagingImpl::isSmsOverImsReady() {
+    if (imsDcm_ && imsDcm_->isSmsOverImsAvailable()) return true;
+    auto r = qmi_.sendRecv(QMI_SVC_WMS, 0x004A, {}, 2000);  // WMS_GET_TRANSPORT_NW_REG_INFO
+    if (r.ok()) {
+        auto tlvs = parseTlvs(r.tlvPayload.data(), r.tlvPayload.size());
+        if (const TlvView* t = findTlv(tlvs, 0x10); t && t->len >= 1 && t->u8(0) == 0x04) return true;
+    }
+    return false;
+}
 
 ScopedAStatus RadioMessagingImpl::setResponseFunctions(
     const std::shared_ptr<IRadioMessagingResponse>& resp,
@@ -1503,25 +1514,115 @@ ScopedAStatus RadioMessagingImpl::setResponseFunctions(
     return ok();
 }
 
-void RadioMessagingImpl::handleWmsIndication(uint16_t msgId, const std::vector<uint8_t>& tlvPayload) {
-    if (msgId != 0x0001) return;  // WMS_EVENT_REPORT_IND
-    auto tlvs = parseTlvs(tlvPayload.data(), tlvPayload.size());
-    const TlvView* t = findTlv(tlvs, 0x11);  // transfer_route_mt_message
-    if (!t || t->len < 6) return;
-    // ack_ind(1) + tx_id(4) + format(1) + data_len(2) + data...
-    uint32_t txId = t->u32(1);
-    uint8_t fmt = t->u8(5);
-    if (fmt != 0x06 || t->len < 8) return;  // 0x06 = GW_PP
-    uint16_t pduLen = t->u16(6);
-    if (8u + pduLen > t->len) return;
-    std::vector<uint8_t> pdu(t->data + 8, t->data + 8 + pduLen);
-    std::shared_ptr<IRadioMessagingIndication> ind;
-    {
-        std::lock_guard<std::mutex> lk(mu_);
-        lastTxId_ = txId;
-        ind = ind_;
+void RadioMessagingImpl::ensureWmsReady(const char* reason) {
+    if (wmsPrimaryReady_.load() && wmsDomainReady_.load()) return;
+    std::lock_guard<std::mutex> lk(wmsInitMu_);
+    if (!wmsPrimaryReady_.load()) {
+        TlvWriter w;
+        w.addU8(0x01, 1);
+        auto r = qmi_.sendRecv(QMI_SVC_WMS, 0x0045, w.bytes(), 2000);
+        __android_log_buf_print(LOG_ID_RADIO, ANDROID_LOG_INFO, "RadioG0345D",
+            "WMS_SET_PRIMARY_CLIENT(%s): ok=%d res=%u err=%u", reason, r.transportOk, r.res, r.err);
+        if (r.ok()) {
+            wmsPrimaryReady_.store(true);
+            TlvWriter ew;
+            ew.addU8(0x10, 1);
+            ew.addU8(0x14, 1);
+            auto er = qmi_.sendRecv(QMI_SVC_WMS, 0x0001, ew.bytes(), 2000);
+            __android_log_buf_print(LOG_ID_RADIO, ANDROID_LOG_INFO, "RadioG0345D",
+                "WMS_SET_EVENT_REPORT(%s): ok=%d res=%u err=%u", reason, er.transportOk, er.res, er.err);
+            TlvWriter iw;
+            iw.addU8(0x10, 1);
+            auto ir = qmi_.sendRecv(QMI_SVC_WMS, 0x0047, iw.bytes(), 2000);
+            __android_log_buf_print(LOG_ID_RADIO, ANDROID_LOG_INFO, "RadioG0345D",
+                "WMS_INDICATOR_REG(%s): ok=%d res=%u err=%u", reason, ir.transportOk, ir.res, ir.err);
+        }
     }
-    if (ind) ind->newSms(RadioIndicationType::UNSOLICITED, pdu);
+    if (!wmsDomainReady_.load()) {
+        TlvWriter w;
+        w.addU8(0x01, 0x03);  // PS_PREFERRED
+        auto r = qmi_.sendRecv(QMI_SVC_WMS, 0x0041, w.bytes(), 2000);
+        __android_log_buf_print(LOG_ID_RADIO, ANDROID_LOG_INFO, "RadioG0345D",
+            "WMS_SET_DOMAIN_PREF(%s): ok=%d res=%u err=%u", reason, r.transportOk, r.res, r.err);
+        if (r.ok()) {
+            wmsDomainReady_.store(true);
+        }
+    }
+}
+
+void RadioMessagingImpl::handleWmsIndication(uint16_t msgId, const std::vector<uint8_t>& tlvPayload) {
+    RLOGI("WMS indication: msgId=0x%04x len=%zu", msgId, tlvPayload.size());
+    if (msgId == 0x0046 || msgId == 0x0049) {
+        ensureWmsReady("wms-ind");
+    }
+    if (msgId != 0x0001) return;  // WMS_EVENT_REPORT_IND
+    __android_log_buf_print(LOG_ID_RADIO, ANDROID_LOG_INFO, "RadioG0345D",
+        "WMS_EVENT_REPORT_IND received len=%zu", tlvPayload.size());
+    auto tlvs = parseTlvs(tlvPayload.data(), tlvPayload.size());
+    bool smsOnIms = false;
+    if (const TlvView* t16 = findTlv(tlvs, 0x16); t16 && t16->len >= 1) smsOnIms = (t16->u8(0) != 0);
+    else smsOnIms = isSmsOverImsReady();
+
+    if (const TlvView* t = findTlv(tlvs, 0x11); t && t->len >= 8) {
+        uint8_t ackInd = t->u8(0);
+        uint32_t txId = t->u32(1);
+        uint8_t fmt = t->u8(5);
+        uint16_t pduLen = t->u16(6);
+        RLOGI("WMS MT transfer_route: ackInd=%u txId=0x%08x fmt=0x%02x pduLen=%u ims=%d",
+              ackInd, txId, fmt, pduLen, smsOnIms ? 1 : 0);
+        if (fmt == 0x06 && 8u + pduLen <= t->len) {
+            std::vector<uint8_t> pdu(t->data + 8, t->data + 8 + pduLen);
+            std::string hex;
+            hex.reserve(pdu.size() * 2);
+            static const char kHex[] = "0123456789ABCDEF";
+            for (uint8_t b : pdu) { hex.push_back(kHex[b >> 4]); hex.push_back(kHex[b & 0x0F]); }
+            bool hasSmsc = false;
+            if (pdu.size() >= 2) {
+                uint8_t scLen = pdu[0];
+                if (scLen == 0x00) hasSmsc = true;
+                else if (scLen >= 2 && scLen <= 12 && (1u + scLen) < pdu.size() && (pdu[1] & 0x80) != 0) hasSmsc = true;
+            }
+            if (!hasSmsc && !pdu.empty()) {
+                pdu.insert(pdu.begin(), 0x00);
+            }
+            RLOGI("WMS MT pdu(hasSmsc=%d outLen=%zu): %s", hasSmsc ? 1 : 0, pdu.size(), hex.c_str());
+            std::shared_ptr<IRadioMessagingIndication> ind;
+            {
+                std::lock_guard<std::mutex> lk(mu_);
+                lastTxId_ = txId;
+                lastAckNeeded_ = (ackInd == 0);
+                lastMtSmsOnIms_ = smsOnIms;
+                ind = ind_;
+            }
+            if (ind) ind->newSms(RadioIndicationType::UNSOLICITED, pdu);
+        }
+        return;
+    }
+    if (const TlvView* t10 = findTlv(tlvs, 0x10); t10 && t10->len >= 5) {
+        uint8_t storageType = t10->u8(0);
+        uint32_t memIdx = t10->u32(1);
+        RLOGI("WMS MT stored: storage=%u index=%u ims=%d", storageType, memIdx, smsOnIms ? 1 : 0);
+        TlvWriter rw;
+        uint8_t idBuf[5] = {storageType, uint8_t(memIdx), uint8_t(memIdx >> 8), uint8_t(memIdx >> 16), uint8_t(memIdx >> 24)};
+        rw.addBytes(0x01, idBuf, sizeof(idBuf));
+        rw.addU8(0x10, 0x01);
+        auto rr = qmi_.sendRecv(QMI_SVC_WMS, 0x0022, rw.bytes(), 4000);
+        if (rr.ok()) {
+            auto rtlvs = parseTlvs(rr.tlvPayload.data(), rr.tlvPayload.size());
+            if (const TlvView* rt = findTlv(rtlvs, 0x01); rt && rt->len >= 4) {
+                uint8_t fmt = rt->u8(1);
+                uint16_t pduLen = rt->u16(2);
+                if (fmt == 0x06 && 4u + pduLen <= rt->len) {
+                    std::vector<uint8_t> pdu(rt->data + 4, rt->data + 4 + pduLen);
+                    std::shared_ptr<IRadioMessagingIndication> ind;
+                    { std::lock_guard<std::mutex> lk(mu_); lastAckNeeded_ = false; ind = ind_; }
+                    if (ind) ind->newSms(RadioIndicationType::UNSOLICITED, pdu);
+                }
+            }
+            TlvWriter dw; dw.addU8(0x01, storageType); dw.addU32(0x10, memIdx); dw.addU8(0x12, 0x01);
+            qmi_.sendRecv(QMI_SVC_WMS, 0x0024, dw.bytes(), 4000);
+        }
+    }
 }
 
 ScopedAStatus RadioMessagingImpl::getSmscAddress(int32_t serial) {
@@ -1543,30 +1644,67 @@ ScopedAStatus RadioMessagingImpl::getSmscAddress(int32_t serial) {
     return ok();
 }
 
-ScopedAStatus RadioMessagingImpl::sendSms(int32_t serial, const GsmSmsMessage& msg) {
-    auto pdu = hexToBytes(msg.pdu);
-    auto smsc = hexToBytes(msg.smscPdu);
-    std::vector<uint8_t> raw;
-    raw.push_back(0x06);  // format = GW_PP
-    std::vector<uint8_t> combined;
-    if (!smsc.empty()) combined.insert(combined.end(), smsc.begin(), smsc.end());
-    else combined.push_back(0x00);  // use default SMSC
-    combined.insert(combined.end(), pdu.begin(), pdu.end());
-    uint16_t clen = static_cast<uint16_t>(combined.size());
-    raw.push_back(static_cast<uint8_t>(clen & 0xFF));
-    raw.push_back(static_cast<uint8_t>((clen >> 8) & 0xFF));
-    raw.insert(raw.end(), combined.begin(), combined.end());
-    TlvWriter w;
-    w.addRaw(0x01, raw);
-    auto r = qmi_.sendRecv(QMI_SVC_WMS, 0x0020, w.bytes(), 15000);  // WMS_RAW_SEND
+SendSmsResult RadioMessagingImpl::sendGsmPduInternal(
+    const std::string& smscHex, const std::string& pduHex, bool forceIms, RadioError* outErr) {
+    ensureWmsReady("send");
+    auto pdu = hexToBytes(pduHex);
+    auto smsc = hexToBytes(smscHex);
+    bool useIms = forceIms || isSmsOverImsReady();
+    RLOGI("WMS_RAW_SEND req: ims=%d smsc='%s'(%zu) pdu='%s'(%zu)",
+          useIms ? 1 : 0, smscHex.c_str(), smsc.size(), pduHex.c_str(), pdu.size());
+
+    auto doSend = [&](bool sendOnIms, bool omitSmsc) -> QmiResult {
+        std::vector<uint8_t> raw;
+        raw.push_back(0x06);  // format = GW_PP
+        std::vector<uint8_t> combined;
+        if (!omitSmsc && !smsc.empty()) combined.insert(combined.end(), smsc.begin(), smsc.end());
+        else combined.push_back(0x00);
+        combined.insert(combined.end(), pdu.begin(), pdu.end());
+        uint16_t clen = static_cast<uint16_t>(combined.size());
+        raw.push_back(static_cast<uint8_t>(clen & 0xFF));
+        raw.push_back(static_cast<uint8_t>((clen >> 8) & 0xFF));
+        raw.insert(raw.end(), combined.begin(), combined.end());
+
+        TlvWriter w;
+        w.addRaw(0x01, raw);
+        if (sendOnIms) w.addU8(0x13, 1);  // sms_on_ims = true
+        auto r = qmi_.sendRecv(QMI_SVC_WMS, 0x0020, w.bytes(), 20000);  // WMS_RAW_SEND
+        RLOGI("WMS_RAW_SEND(ims=%d omitSmsc=%d clen=%u): ok=%d res=0x%04x err=0x%04x",
+              sendOnIms ? 1 : 0, omitSmsc ? 1 : 0, clen, r.transportOk ? 1 : 0, r.res, r.err);
+        auto tlvs = parseTlvs(r.tlvPayload.data(), r.tlvPayload.size());
+        if (!r.ok()) {
+            for (const auto& t : tlvs) {
+                if (t.type == 0x02) continue;
+                RLOGW("WMS_RAW_SEND err TLV 0x%02x len=%u v0=0x%02x v1=0x%02x v2=0x%02x v3=0x%02x",
+                      t.type, t.len, t.u8(0), t.u8(1), t.u8(2), t.u8(3));
+            }
+        }
+        return r;
+    };
+
+    auto r = doSend(useIms, false);
+    // If explicit sms_on_ims=1 failed with cause code (0x0036), retry once without TLV 0x13 (modem domain pref)
+    if (!r.ok() && useIms && r.err == 0x0036) {
+        RLOGW("WMS_RAW_SEND retrying once without TLV 0x13 (modem domain pref)");
+        r = doSend(false, false);
+    }
+
     SendSmsResult res;
     RadioError err = r.ok() ? RadioError::NONE : RadioError::MODEM_ERR;
+    auto tlvs = parseTlvs(r.tlvPayload.data(), r.tlvPayload.size());
     if (r.ok()) {
-        auto tlvs = parseTlvs(r.tlvPayload.data(), r.tlvPayload.size());
-        if (const TlvView* t = findTlv(tlvs, 0x01); t && t->len >= 2) {
-            res.messageRef = t->u16(0);
-        }
+        if (const TlvView* t = findTlv(tlvs, 0x01); t && t->len >= 2) res.messageRef = t->u16(0);
+        RLOGI("WMS_RAW_SEND SUCCESS messageRef=%d", res.messageRef);
+    } else {
+        if (const TlvView* t = findTlv(tlvs, 0x12); t && t->len >= 2) res.errorCode = t->u16(0);
     }
+    *outErr = err;
+    return res;
+}
+
+ScopedAStatus RadioMessagingImpl::sendSms(int32_t serial, const GsmSmsMessage& msg) {
+    RadioError err = RadioError::MODEM_ERR;
+    SendSmsResult res = sendGsmPduInternal(msg.smscPdu, msg.pdu, false, &err);
     std::lock_guard<std::mutex> lk(mu_);
     if (resp_) resp_->sendSmsResponse(makeResp(serial, err), res);
     return ok();
@@ -1576,30 +1714,38 @@ ScopedAStatus RadioMessagingImpl::sendSmsExpectMore(int32_t serial, const GsmSms
     return sendSms(serial, msg);
 }
 
-ScopedAStatus RadioMessagingImpl::acknowledgeLastIncomingGsmSms(
-    int32_t serial, bool success, SmsAcknowledgeFailCause) {
+void RadioMessagingImpl::sendWmsAckInternal(bool success) {
     uint32_t txId = 0;
+    bool ackNeeded = false, onIms = false;
     {
         std::lock_guard<std::mutex> lk(mu_);
-        txId = lastTxId_;
+        txId = lastTxId_; ackNeeded = lastAckNeeded_; onIms = lastMtSmsOnIms_;
+        lastAckNeeded_ = false;
     }
+    if (!ackNeeded) return;
     TlvWriter w;
     uint8_t info[6] = {
-        static_cast<uint8_t>(txId & 0xFF),
-        static_cast<uint8_t>((txId >> 8) & 0xFF),
-        static_cast<uint8_t>((txId >> 16) & 0xFF),
-        static_cast<uint8_t>((txId >> 24) & 0xFF),
-        0x00,  // GW_PP
-        static_cast<uint8_t>(success ? 1 : 0),
+        uint8_t(txId), uint8_t(txId >> 8), uint8_t(txId >> 16), uint8_t(txId >> 24),
+        0x01,  // WMS_MESSAGE_PROTOCOL_WCDMA (3GPP GW_PP)
+        uint8_t(success ? 1 : 0),
     };
     w.addBytes(0x01, info, sizeof(info));
-    qmi_.sendRecv(QMI_SVC_WMS, 0x0056, w.bytes());  // WMS_SEND_ACK
+    if (onIms) w.addU8(0x12, 1);  // sms_on_ims = true
+    auto r = qmi_.sendRecv(QMI_SVC_WMS, 0x0037, w.bytes(), 4000);  // WMS_SEND_ACK
+    RLOGI("WMS_SEND_ACK(txId=0x%08x ok=%d ims=%d): transport=%d res=0x%04x err=0x%04x",
+          txId, success ? 1 : 0, onIms ? 1 : 0, r.transportOk ? 1 : 0, r.res, r.err);
+}
+
+ScopedAStatus RadioMessagingImpl::acknowledgeLastIncomingGsmSms(
+    int32_t serial, bool success, SmsAcknowledgeFailCause) {
+    sendWmsAckInternal(success);
     std::lock_guard<std::mutex> lk(mu_);
     if (resp_) resp_->acknowledgeLastIncomingGsmSmsResponse(makeResp(serial));
     return ok();
 }
 
-ScopedAStatus RadioMessagingImpl::acknowledgeIncomingGsmSmsWithPdu(int32_t serial, bool, const std::string&) {
+ScopedAStatus RadioMessagingImpl::acknowledgeIncomingGsmSmsWithPdu(int32_t serial, bool success, const std::string&) {
+    sendWmsAckInternal(success);
     std::lock_guard<std::mutex> lk(mu_);
     if (resp_) resp_->acknowledgeIncomingGsmSmsWithPduResponse(makeResp(serial));
     return ok();
@@ -1645,7 +1791,14 @@ ScopedAStatus RadioMessagingImpl::sendCdmaSmsExpectMore(int32_t serial, const Cd
     if (resp_) resp_->sendCdmaSmsExpectMoreResponse(makeResp(serial, RadioError::REQUEST_NOT_SUPPORTED), SendSmsResult{});
     return ok();
 }
-ScopedAStatus RadioMessagingImpl::sendImsSms(int32_t serial, const ImsSmsMessage&) {
+ScopedAStatus RadioMessagingImpl::sendImsSms(int32_t serial, const ImsSmsMessage& msg) {
+    if (!msg.gsmMessage.empty()) {
+        RadioError err = RadioError::MODEM_ERR;
+        SendSmsResult res = sendGsmPduInternal(msg.gsmMessage[0].smscPdu, msg.gsmMessage[0].pdu, true, &err);
+        std::lock_guard<std::mutex> lk(mu_);
+        if (resp_) resp_->sendImsSmsResponse(makeResp(serial, err), res);
+        return ok();
+    }
     std::lock_guard<std::mutex> lk(mu_);
     if (resp_) resp_->sendImsSmsResponse(makeResp(serial, RadioError::REQUEST_NOT_SUPPORTED), SendSmsResult{});
     return ok();

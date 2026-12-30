@@ -47,7 +47,7 @@ int main() {
         return radioData->ensureDataPortReady();
     });
     auto radioVoice     = ndk::SharedRefBase::make<RadioVoiceImpl>(qmi, imsDcm.get());
-    auto radioMessaging = ndk::SharedRefBase::make<RadioMessagingImpl>(qmi);
+    auto radioMessaging = ndk::SharedRefBase::make<RadioMessagingImpl>(qmi, imsDcm.get());
 
     qmi.setIndicationCallback([&](uint32_t svc, uint16_t msgId, const std::vector<uint8_t>& tlv) {
         if (svc == QMI_SVC_DMS && msgId == 0x0001) {
@@ -59,6 +59,7 @@ int main() {
             RLOGI("UIM_STATUS_CHANGE_IND received");
             radioConfig->notifySimSlotsChanged();
             radioSim->notifySimStatusChanged();
+            radioMessaging->ensureWmsReady("uim-ind");
         } else if (svc == QMI_SVC_NAS && (msgId == 0x0024 || msgId == 0x004E)) {
             radioNetwork->notifyNetworkStateChanged();
         } else if (svc == QMI_SVC_NAS && msgId == 0x0051) {
@@ -69,6 +70,7 @@ int main() {
             radioMessaging->handleWmsIndication(msgId, tlv);
         } else if (svc == QMI_SVC_IMSA) {
             imsDcm->handleImsaIndication(msgId, tlv);
+            radioMessaging->ensureWmsReady("imsa-ind");
         }
     });
 

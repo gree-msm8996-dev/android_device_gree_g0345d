@@ -208,11 +208,15 @@ bool QmiClient::init(int maxWaitSec) {
     };
     std::map<uint32_t, struct sockaddr_qrtr> found;
 
+    int coreReadySec = -1;
     for (int sec = 0; sec < maxWaitSec; ++sec) {
         found.clear();
         int total = lookupServices(found);
-        bool haveCore = found.count(QMI_SVC_DMS) && found.count(QMI_SVC_UIM) && found.count(QMI_SVC_NAS);
-        if (haveCore) {
+        bool haveCore = found.count(QMI_SVC_DMS) && found.count(QMI_SVC_UIM) &&
+                        found.count(QMI_SVC_NAS) && found.count(QMI_SVC_WMS);
+        bool haveIms = found.count(QMI_SVC_IMSS) && found.count(QMI_SVC_IMSA);
+        if (haveCore && coreReadySec < 0) coreReadySec = sec;
+        if (haveCore && (haveIms || (sec - coreReadySec) >= 5)) {
             ALOGI("QRTR lookup ready (%d total): DMS=%zu UIM=%zu NAS=%zu WMS=%zu VOICE=%zu WDS=%zu WDA=%zu DPM=%zu IMSS=%zu IMSA=%zu",
                   total, found.count(QMI_SVC_DMS), found.count(QMI_SVC_UIM),
                   found.count(QMI_SVC_NAS), found.count(QMI_SVC_WMS),
@@ -221,7 +225,8 @@ bool QmiClient::init(int maxWaitSec) {
                   found.count(QMI_SVC_IMSS), found.count(QMI_SVC_IMSA));
             break;
         }
-        ALOGI("Waiting for MPSS QRTR services (%d/%ds, found=%d)...", sec + 1, maxWaitSec, total);
+        ALOGI("Waiting for MPSS QRTR services (%d/%ds, found=%d, core=%d, ims=%d)...",
+              sec + 1, maxWaitSec, total, haveCore ? 1 : 0, haveIms ? 1 : 0);
         std::this_thread::sleep_for(std::chrono::seconds(1));
     }
 
@@ -483,11 +488,39 @@ void QmiClient::registerIndications() {
         ALOGI("NAS_INDICATION_REGISTER: ok=%d res=%u err=%u", r.transportOk, r.res, r.err);
     }
     if (hasService(QMI_SVC_WMS)) {
-        // WMS_SET_EVENT_REPORT (0x0001): TLV 0x10 new_mt_message_indicator = 1
-        TlvWriter w;
-        w.addU8(0x10, 1);
-        auto r = sendRecv(QMI_SVC_WMS, 0x0001, w.bytes(), 2000);
-        ALOGI("WMS_SET_EVENT_REPORT: ok=%d res=%u err=%u", r.transportOk, r.res, r.err);
+        // WMS_SET_PRIMARY_CLIENT (0x0045): TLV 0x01 primary_client = 1
+        {
+            TlvWriter w;
+            w.addU8(0x01, 1);
+            auto r = sendRecv(QMI_SVC_WMS, 0x0045, w.bytes(), 2000);
+            __android_log_buf_print(LOG_ID_RADIO, ANDROID_LOG_INFO, "RadioG0345D",
+                "WMS_SET_PRIMARY_CLIENT: ok=%d res=%u err=%u", r.transportOk, r.res, r.err);
+        }
+        // WMS_SET_EVENT_REPORT (0x0001): TLV 0x10 mt_msg=1, TLV 0x14 sms_on_ims=1
+        {
+            TlvWriter w;
+            w.addU8(0x10, 1);
+            w.addU8(0x14, 1);
+            auto r = sendRecv(QMI_SVC_WMS, 0x0001, w.bytes(), 2000);
+            __android_log_buf_print(LOG_ID_RADIO, ANDROID_LOG_INFO, "RadioG0345D",
+                "WMS_SET_EVENT_REPORT(10=1,14=1): ok=%d res=%u err=%u", r.transportOk, r.res, r.err);
+        }
+        // WMS_INDICATOR_REG (0x0047): TLV 0x10 transport_nw_reg_info = 1
+        {
+            TlvWriter w;
+            w.addU8(0x10, 1);
+            auto r = sendRecv(QMI_SVC_WMS, 0x0047, w.bytes(), 2000);
+            __android_log_buf_print(LOG_ID_RADIO, ANDROID_LOG_INFO, "RadioG0345D",
+                "WMS_INDICATOR_REG: ok=%d res=%u err=%u", r.transportOk, r.res, r.err);
+        }
+        // WMS_SET_DOMAIN_PREF (0x0041): TLV 0x01 = 0x03 (PS_PREFERRED)
+        {
+            TlvWriter w;
+            w.addU8(0x01, 0x03);
+            auto r = sendRecv(QMI_SVC_WMS, 0x0041, w.bytes(), 2000);
+            __android_log_buf_print(LOG_ID_RADIO, ANDROID_LOG_INFO, "RadioG0345D",
+                "WMS_SET_DOMAIN_PREF(PS_PREF): ok=%d res=%u err=%u", r.transportOk, r.res, r.err);
+        }
     }
     if (hasService(QMI_SVC_VOICE)) {
         // VOICE_INDICATION_REGISTER (0x0003): call events

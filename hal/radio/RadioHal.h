@@ -425,7 +425,7 @@ private:
 
 class RadioMessagingImpl : public ::aidl::android::hardware::radio::messaging::BnRadioMessaging {
 public:
-    explicit RadioMessagingImpl(QmiClient& qmi);
+    explicit RadioMessagingImpl(QmiClient& qmi, ImsDcmManager* imsDcm = nullptr);
     ScopedAStatus acknowledgeIncomingGsmSmsWithPdu(int32_t serial, bool success, const std::string& ackPdu) override;
     ScopedAStatus acknowledgeLastIncomingCdmaSms(int32_t serial, const ::aidl::android::hardware::radio::messaging::CdmaSmsAck& smsAck) override;
     ScopedAStatus acknowledgeLastIncomingGsmSms(int32_t serial, bool success, ::aidl::android::hardware::radio::messaging::SmsAcknowledgeFailCause cause) override;
@@ -453,13 +453,26 @@ public:
     ScopedAStatus writeSmsToSim(int32_t serial, const ::aidl::android::hardware::radio::messaging::SmsWriteArgs& args) override;
 
     void handleWmsIndication(uint16_t msgId, const std::vector<uint8_t>& tlvPayload);
+    void ensureWmsReady(const char* reason);
 
 private:
+    bool isSmsOverImsReady();
+    ::aidl::android::hardware::radio::messaging::SendSmsResult sendGsmPduInternal(
+        const std::string& smscHex, const std::string& pduHex, bool forceIms,
+        ::aidl::android::hardware::radio::RadioError* outErr);
+    void sendWmsAckInternal(bool success);
+
     QmiClient& qmi_;
+    ImsDcmManager* imsDcm_ = nullptr;
     std::mutex mu_;
     std::shared_ptr<::aidl::android::hardware::radio::messaging::IRadioMessagingResponse> resp_;
     std::shared_ptr<::aidl::android::hardware::radio::messaging::IRadioMessagingIndication> ind_;
     uint32_t lastTxId_ = 0;
+    bool lastAckNeeded_ = false;
+    bool lastMtSmsOnIms_ = false;
+    std::mutex wmsInitMu_;
+    std::atomic<bool> wmsPrimaryReady_{false};
+    std::atomic<bool> wmsDomainReady_{false};
 };
 
 }  // namespace g0345d::radio
