@@ -4,9 +4,11 @@
 
 #include <C2Debug.h>
 #include <C2PlatformSupport.h>
+#include <C2AllocatorGralloc.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <hardware/gralloc.h>
+#include <linux/dma-buf.h>
 #include <linux/videodev2.h>
 #include <log/log.h>
 #include <poll.h>
@@ -18,6 +20,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+
+#if defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 
 #ifndef V4L2_BUF_FLAG_LAST
 #define V4L2_BUF_FLAG_LAST 0x00100000
@@ -37,6 +43,8 @@ static constexpr uint32_t kMinBitrate = 32000;
 static constexpr uint32_t kMaxBitrate = 100000000;
 static constexpr uint32_t kDefaultBitrate = 10000000;
 
+static uint64_t diagNowUs() { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (uint64_t)ts.tv_sec*1000000ULL + ts.tv_nsec/1000; }
+
 static inline uint32_t alignUp(uint32_t v, uint32_t a) {
     return (v + a - 1u) & ~(a - 1u);
 }
@@ -48,6 +56,32 @@ static int xioctl(int fd, unsigned long req, void *arg) {
     } while (r == -1 && errno == EINTR);
     return r;
 }
+
+static void syncDmaBufHandle(native_handle_t *nh, uint64_t flags) {
+    if (!nh) return;
+    for (int i = 0; i < nh->numFds; ++i) {
+        int fd = nh->data[i];
+        if (fd < 0) continue;
+        struct dma_buf_sync sync = { .flags = flags };
+        xioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+    }
+}
+
+// Bracket CPU reads of an encoder input gralloc buffer with DMA_BUF_IOCTL_SYNC
+// so cacheable (MSM_BO_CACHED) camera buffers are invalidated before the copy.
+struct InputDmaSyncGuard {
+    native_handle_t *nh = nullptr;
+    InputDmaSyncGuard(const C2Handle *handle) {
+        if (!handle) return;
+        nh = android::UnwrapNativeCodec2GrallocHandle(handle);
+        syncDmaBufHandle(nh, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+    }
+    ~InputDmaSyncGuard() {
+        if (!nh) return;
+        syncDmaBufHandle(nh, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+        native_handle_delete(nh);
+    }
+};
 
 const std::vector<VenusEncCodecInfo> &GetVenusEncCodecInfos() {
     static const std::vector<VenusEncCodecInfo> kInfos = {
@@ -366,6 +400,132 @@ static inline uint8_t clampU8(int v) {
     return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
+/* GLES/EGL-rendered encoder input surfaces arrive as RGBA_8888 (bytes
+ * R,G,B,A) or RGBA_1010102 (little-endian ABGR2101010: R[9:0] G[19:10]
+ * B[29:20], A[31:30]).  Convert directly to BT.709 limited-range NV12 for
+ * the Venus encoder. */
+template <bool kTenBit>
+static void copyRgbaToNv12(const uint8_t *srcBase, int32_t srcRowInc,
+                           uint32_t width, uint32_t height,
+                           uint8_t *dstBase, uint32_t yStride, uint32_t yScLines) {
+    uint8_t *dstUVPlane = dstBase + static_cast<size_t>(yStride) * yScLines;
+    const uint32_t pairsH = height / 2;
+
+    for (uint32_t y = 0; y < pairsH; ++y) {
+        const uint8_t *row0 = srcBase + static_cast<size_t>(y * 2) * srcRowInc;
+        const uint8_t *row1 = row0 + srcRowInc;
+        uint8_t *dstY0 = dstBase + static_cast<size_t>(y * 2) * yStride;
+        uint8_t *dstY1 = dstY0 + yStride;
+        uint8_t *dstUV = dstUVPlane + static_cast<size_t>(y) * yStride;
+        uint32_t x = 0;
+
+#if defined(__aarch64__)
+        const uint32x4_t kMask = vdupq_n_u32(kTenBit ? 0x3ffu : 0xffu);
+        const uint32x4_t k128 = vdupq_n_u32(128);
+        constexpr int kShiftG = kTenBit ? 10 : 8;
+        constexpr int kShiftB = kTenBit ? 20 : 16;
+        for (; x + 8 <= width; x += 8) {
+            uint32x4_t p0 = vld1q_u32(reinterpret_cast<const uint32_t *>(row0) + x);
+            uint32x4_t p1 = vld1q_u32(reinterpret_cast<const uint32_t *>(row0) + x + 4);
+            uint32x4_t r0 = vandq_u32(p0, kMask);
+            uint32x4_t g0 = vandq_u32(vshrq_n_u32(p0, kShiftG), kMask);
+            uint32x4_t b0 = vandq_u32(vshrq_n_u32(p0, kShiftB), kMask);
+            uint32x4_t r1 = vandq_u32(p1, kMask);
+            uint32x4_t g1 = vandq_u32(vshrq_n_u32(p1, kShiftG), kMask);
+            uint32x4_t b1 = vandq_u32(vshrq_n_u32(p1, kShiftB), kMask);
+            if constexpr (kTenBit) {
+                r0 = vshrq_n_u32(r0, 2); g0 = vshrq_n_u32(g0, 2); b0 = vshrq_n_u32(b0, 2);
+                r1 = vshrq_n_u32(r1, 2); g1 = vshrq_n_u32(g1, 2); b1 = vshrq_n_u32(b1, 2);
+            }
+
+            uint32x4_t ya = vmlaq_n_u32(k128, r0, 47);
+            ya = vmlaq_n_u32(vmlaq_n_u32(ya, g0, 157), b0, 16);
+            uint32x4_t yb = vmlaq_n_u32(k128, r1, 47);
+            yb = vmlaq_n_u32(vmlaq_n_u32(yb, g1, 157), b1, 16);
+            uint16x8_t y16 = vcombine_u16(vmovn_u32(vshrq_n_u32(ya, 8)),
+                                          vmovn_u32(vshrq_n_u32(yb, 8)));
+            y16 = vaddq_u16(y16, vdupq_n_u16(16));
+            vst1_u8(dstY0 + x, vmovn_u16(y16));
+
+            uint32x4_t q0 = vld1q_u32(reinterpret_cast<const uint32_t *>(row1) + x);
+            uint32x4_t q1 = vld1q_u32(reinterpret_cast<const uint32_t *>(row1) + x + 4);
+            uint32x4_t c0 = vandq_u32(q0, kMask);
+            uint32x4_t d0 = vandq_u32(vshrq_n_u32(q0, kShiftG), kMask);
+            uint32x4_t e0 = vandq_u32(vshrq_n_u32(q0, kShiftB), kMask);
+            uint32x4_t c1 = vandq_u32(q1, kMask);
+            uint32x4_t d1 = vandq_u32(vshrq_n_u32(q1, kShiftG), kMask);
+            uint32x4_t e1 = vandq_u32(vshrq_n_u32(q1, kShiftB), kMask);
+            if constexpr (kTenBit) {
+                c0 = vshrq_n_u32(c0, 2); d0 = vshrq_n_u32(d0, 2); e0 = vshrq_n_u32(e0, 2);
+                c1 = vshrq_n_u32(c1, 2); d1 = vshrq_n_u32(d1, 2); e1 = vshrq_n_u32(e1, 2);
+            }
+            uint32x4_t yc = vmlaq_n_u32(k128, c0, 47);
+            yc = vmlaq_n_u32(vmlaq_n_u32(yc, d0, 157), e0, 16);
+            uint32x4_t yd = vmlaq_n_u32(k128, c1, 47);
+            yd = vmlaq_n_u32(vmlaq_n_u32(yd, d1, 157), e1, 16);
+            uint16x8_t y16r1 = vcombine_u16(vmovn_u32(vshrq_n_u32(yc, 8)),
+                                            vmovn_u32(vshrq_n_u32(yd, 8)));
+            y16r1 = vaddq_u16(y16r1, vdupq_n_u16(16));
+            vst1_u8(dstY1 + x, vmovn_u16(y16r1));
+
+            int32x4_t ua = vsubq_s32(vdupq_n_s32(128), vmulq_n_s32(vreinterpretq_s32_u32(r0), 26));
+            ua = vsubq_s32(ua, vmulq_n_s32(vreinterpretq_s32_u32(g0), 87));
+            ua = vaddq_s32(ua, vmulq_n_s32(vreinterpretq_s32_u32(b0), 113));
+            ua = vaddq_s32(vshrq_n_s32(ua, 8), vdupq_n_s32(128));
+            int32x4_t ub = vsubq_s32(vdupq_n_s32(128), vmulq_n_s32(vreinterpretq_s32_u32(r1), 26));
+            ub = vsubq_s32(ub, vmulq_n_s32(vreinterpretq_s32_u32(g1), 87));
+            ub = vaddq_s32(ub, vmulq_n_s32(vreinterpretq_s32_u32(b1), 113));
+            ub = vaddq_s32(vshrq_n_s32(ub, 8), vdupq_n_s32(128));
+            int32x4_t va = vmulq_n_s32(vreinterpretq_s32_u32(r0), 113);
+            va = vsubq_s32(va, vmulq_n_s32(vreinterpretq_s32_u32(g0), 102));
+            va = vsubq_s32(va, vmulq_n_s32(vreinterpretq_s32_u32(b0), 11));
+            va = vaddq_s32(vshrq_n_s32(vaddq_s32(va, vdupq_n_s32(128)), 8), vdupq_n_s32(128));
+            int32x4_t vb = vmulq_n_s32(vreinterpretq_s32_u32(r1), 113);
+            vb = vsubq_s32(vb, vmulq_n_s32(vreinterpretq_s32_u32(g1), 102));
+            vb = vsubq_s32(vb, vmulq_n_s32(vreinterpretq_s32_u32(b1), 11));
+            vb = vaddq_s32(vshrq_n_s32(vaddq_s32(vb, vdupq_n_s32(128)), 8), vdupq_n_s32(128));
+
+            ua = vminq_s32(vmaxq_s32(ua, vdupq_n_s32(0)), vdupq_n_s32(255));
+            ub = vminq_s32(vmaxq_s32(ub, vdupq_n_s32(0)), vdupq_n_s32(255));
+            va = vminq_s32(vmaxq_s32(va, vdupq_n_s32(0)), vdupq_n_s32(255));
+            vb = vminq_s32(vmaxq_s32(vb, vdupq_n_s32(0)), vdupq_n_s32(255));
+            uint8x8_t u8 = vmovn_u16(vcombine_u16(vmovn_u32(vreinterpretq_u32_s32(ua)),
+                                                  vmovn_u32(vreinterpretq_u32_s32(ub))));
+            uint8x8_t v8 = vmovn_u16(vcombine_u16(vmovn_u32(vreinterpretq_u32_s32(va)),
+                                                  vmovn_u32(vreinterpretq_u32_s32(vb))));
+            uint8x8_t uvA = vzip1_u8(u8, v8);
+            uint8x8_t uvB = vzip2_u8(u8, v8);
+            const uint8x16x2_t tbl = { { vcombine_u8(uvA, uvB), vdupq_n_u8(0) } };
+            const uint8x8_t idx = vcreate_u8(0x0d0c090805040100ULL);
+            vst1_u8(dstUV + x, vqtbl2_u8(tbl, idx));
+        }
+#endif
+        const uint32_t *s0 = reinterpret_cast<const uint32_t *>(row0);
+        const uint32_t *s1 = reinterpret_cast<const uint32_t *>(row1);
+        for (; x + 2 <= width; x += 2) {
+            uint32_t p0 = s0[x], p1 = s0[x + 1], q0 = s1[x], q1 = s1[x + 1];
+            int r0 = kTenBit ? ((p0 & 0x3ffu) >> 2) : (p0 & 0xffu);
+            int g0 = kTenBit ? (((p0 >> 10) & 0x3ffu) >> 2) : ((p0 >> 8) & 0xffu);
+            int b0 = kTenBit ? (((p0 >> 20) & 0x3ffu) >> 2) : ((p0 >> 16) & 0xffu);
+            int r1 = kTenBit ? ((p1 & 0x3ffu) >> 2) : (p1 & 0xffu);
+            int g1 = kTenBit ? (((p1 >> 10) & 0x3ffu) >> 2) : ((p1 >> 8) & 0xffu);
+            int b1 = kTenBit ? (((p1 >> 20) & 0x3ffu) >> 2) : ((p1 >> 16) & 0xffu);
+            int c0 = kTenBit ? ((q0 & 0x3ffu) >> 2) : (q0 & 0xffu);
+            int d0 = kTenBit ? (((q0 >> 10) & 0x3ffu) >> 2) : ((q0 >> 8) & 0xffu);
+            int e0 = kTenBit ? (((q0 >> 20) & 0x3ffu) >> 2) : ((q0 >> 16) & 0xffu);
+            int c1 = kTenBit ? ((q1 & 0x3ffu) >> 2) : (q1 & 0xffu);
+            int d1 = kTenBit ? (((q1 >> 10) & 0x3ffu) >> 2) : ((q1 >> 8) & 0xffu);
+            int e1 = kTenBit ? (((q1 >> 20) & 0x3ffu) >> 2) : ((q1 >> 16) & 0xffu);
+            dstY0[x] = clampU8(((47 * r0 + 157 * g0 + 16 * b0 + 128) >> 8) + 16);
+            dstY0[x + 1] = clampU8(((47 * r1 + 157 * g1 + 16 * b1 + 128) >> 8) + 16);
+            dstY1[x] = clampU8(((47 * c0 + 157 * d0 + 16 * e0 + 128) >> 8) + 16);
+            dstY1[x + 1] = clampU8(((47 * c1 + 157 * d1 + 16 * e1 + 128) >> 8) + 16);
+            dstUV[x] = clampU8(((-26 * r0 - 87 * g0 + 113 * b0 + 128) >> 8) + 128);
+            dstUV[x + 1] = clampU8(((113 * r0 - 102 * g0 - 11 * b0 + 128) >> 8) + 128);
+        }
+    }
+}
+
 static void copyGraphicViewToNv12(const C2GraphicView &view, uint32_t width, uint32_t height,
                                   uint8_t *dstBase, uint32_t yStride, uint32_t yScLines) {
     const C2PlanarLayout &lay = view.layout();
@@ -432,10 +592,22 @@ static void copyGraphicViewToNv12(const C2GraphicView &view, uint32_t width, uin
         return;
     }
 
-    // Fallback: RGBA/RGB -> NV12 (BT.601 limited range)
     const uint8_t *src = view.data()[0];
     if (!src) return;
     const auto &p0 = lay.planes[0];
+
+    // GLES/EGL-rendered encoder input surface buffers (packed 4-byte pixels).
+    if (p0.colInc == 4 && p0.rowInc > 0 &&
+        (lay.type == C2PlanarLayout::TYPE_YUVA || lay.type == C2PlanarLayout::TYPE_RGB)) {
+        if (lay.type == C2PlanarLayout::TYPE_YUVA || p0.bitDepth > 8) {
+            copyRgbaToNv12<true>(src, p0.rowInc, width, height, dstBase, yStride, yScLines);
+        } else {
+            copyRgbaToNv12<false>(src, p0.rowInc, width, height, dstBase, yStride, yScLines);
+        }
+        return;
+    }
+
+    // Fallback: RGBA/RGB -> NV12 (BT.601 limited range)
     const int32_t rInc = p0.colInc;
     const int32_t rowInc = p0.rowInc;
     for (uint32_t y = 0; y < height; ++y) {
@@ -1037,6 +1209,10 @@ void C2VenusEnc::process(const std::unique_ptr<C2Work> &work,
     const bool eos = (work->input.flags & C2FrameData::FLAG_END_OF_STREAM) != 0;
     const uint64_t frameIndex = work->input.ordinal.frameIndex.peekull();
     const uint64_t tsUs = work->input.ordinal.timestamp.peekull();
+    static uint64_t dLastEnd = 0, dLastStart = 0, dcount = 0;
+    const uint64_t dStart = diagNowUs();
+    const uint64_t dGap = dLastEnd ? (dStart - dLastEnd) : 0;
+    dLastStart = dStart;
 
     if (!work->input.buffers.empty() && work->input.buffers[0]) {
         const auto &inBuf = work->input.buffers[0];
@@ -1048,15 +1224,33 @@ void C2VenusEnc::process(const std::unique_ptr<C2Work> &work,
             return;
         }
         const C2ConstGraphicBlock gBlock = inBuf->data().graphicBlocks().front();
+        const uint64_t dt0 = diagNowUs();
+        C2Fence fence = gBlock.fence();
+        int fret = -1;
+        if (fence.valid() && !fence.ready()) {
+            c2_status_t fst = fence.wait(100000000LL);
+            fret = (int)fst;
+            if (fst != C2_OK) {
+                ALOGW("Input acquire fence wait failed: %d", fst);
+            }
+        }
+        const uint64_t dt1 = diagNowUs();
+        InputDmaSyncGuard inputSync(gBlock.handle());
         C2GraphicView view = gBlock.map().get();
+        const uint64_t dt2 = diagNowUs();
         if (view.error() != C2_OK) {
             ALOGE("Failed to map input graphic block: %d", view.error());
             work->result = C2_CORRUPTED;
             work->workletsProcessed = 1;
             return;
         }
-        uint32_t w = gBlock.width();
-        uint32_t h = gBlock.height();
+        const C2Rect crop = gBlock.crop();
+        uint32_t w = crop.width & ~1u;
+        uint32_t h = crop.height & ~1u;
+        if (w < kEncMinW || h < kEncMinH) {
+            w = gBlock.width() & ~1u;
+            h = gBlock.height() & ~1u;
+        }
         if (!configureAndStart(w, h)) {
             ALOGE("configureAndStart(%ux%u) failed", w, h);
             mSignalledError = true;
@@ -1096,6 +1290,66 @@ void C2VenusEnc::process(const std::unique_ptr<C2Work> &work,
         copyGraphicViewToNv12(view, mWidth, mHeight,
                               static_cast<uint8_t *>(mOutBufs[idx].ptr),
                               mYStride, mYScLines);
+        const uint64_t dt3 = diagNowUs();
+        ++dcount;
+        if (dcount == 3) {
+            struct CrosDbg {
+                native_handle_t base;
+                int32_t fds[5];
+                uint32_t strides[4];
+                uint32_t offsets[4];
+                uint32_t sizes[4];
+                uint32_t id, width, height, format, tiling;
+                uint64_t format_modifier;
+                uint64_t use_flags;
+                uint32_t magic;
+                uint32_t pixel_stride;
+                int32_t droid_format;
+                int64_t usage;
+                uint32_t num_planes;
+                uint64_t reserved_region_size;
+                uint64_t total_size;
+            } __attribute__((packed));
+            native_handle_t *nh = android::UnwrapNativeCodec2GrallocHandle(gBlock.handle());
+            if (nh) {
+                const CrosDbg *ch = reinterpret_cast<const CrosDbg *>(nh);
+                ALOGI("DIAG handle ver=%d nfds=%d nints=%d fd0=%d w=%u h=%u fmt=%u tiling=%u mod=0x%llx droidfmt=%d usage=0x%llx pstride=%u nplanes=%u size=%llu strides=%u,%u,%u,%u offs=%u,%u,%u,%u",
+                      nh->version, nh->numFds, nh->numInts, ch->fds[0],
+                      ch->width, ch->height, ch->format, ch->tiling,
+                      (unsigned long long)ch->format_modifier, ch->droid_format,
+                      (unsigned long long)ch->usage, ch->pixel_stride, ch->num_planes,
+                      (unsigned long long)ch->total_size,
+                      ch->strides[0], ch->strides[1], ch->strides[2], ch->strides[3],
+                      ch->offsets[0], ch->offsets[1], ch->offsets[2], ch->offsets[3]);
+                native_handle_delete(nh);
+            } else {
+                ALOGE("DIAG unwrap failed handle=%p", gBlock.handle());
+            }
+            FILE *fp = fopen("/data/local/tmp/in_frame.bin", "wb");
+            ALOGI("DIAG fopen in fp=%p errno=%d", fp, errno);
+            if (fp) {
+                const uint8_t *sp = view.data()[0];
+                for (uint32_t yy = 0; yy < mHeight; ++yy)
+                    fwrite(sp + (size_t)yy * view.layout().planes[0].rowInc, 1, mWidth * 4, fp);
+                fclose(fp);
+            }
+            fp = fopen("/data/local/tmp/out_frame.nv12", "wb");
+            if (fp) {
+                uint32_t bytes = mYStride * mYScLines + mYStride * alignUp((mHeight + 1u) / 2u, 16u);
+                fwrite(mOutBufs[idx].ptr, 1, bytes, fp);
+                fclose(fp);
+            }
+        }
+        if (dcount <= 300) {
+            const C2PlanarLayout &dl = view.layout();
+            ALOGI("DIAG f#%llu gap=%llu fence=%llu(%d) map=%llu copy=%llu ts=%llu fi=%llu lay=%u/%d/%d bit=%u w=%u h=%u src=%p",
+                  (unsigned long long)dcount, (unsigned long long)dGap,
+                  (unsigned long long)(dt1-dt0), fret,
+                  (unsigned long long)(dt2-dt1), (unsigned long long)(dt3-dt2),
+                  (unsigned long long)tsUs, (unsigned long long)frameIndex,
+                  (unsigned)dl.type, dl.planes[0].colInc, dl.planes[0].rowInc,
+                  (unsigned)dl.planes[0].bitDepth, mWidth, mHeight, view.data()[0]);
+        }
 
         uint32_t bytesUsed = mYStride * mYScLines + mYStride * alignUp((mHeight + 1u) / 2u, 16u);
         if (bytesUsed > mOutBufs[idx].len) bytesUsed = static_cast<uint32_t>(mOutBufs[idx].len);
@@ -1118,6 +1372,10 @@ void C2VenusEnc::process(const std::unique_ptr<C2Work> &work,
             work->workletsProcessed = 1;
             return;
         }
+        const uint64_t dt4 = diagNowUs();
+        if (dcount <= 300) {
+            ALOGI("DIAG f#%llu qbuf=%llu", (unsigned long long)dcount, (unsigned long long)(dt4-dt3));
+        }
         mOutBufs[idx].queued = true;
         mPending.push_back({ frameIndex, tsUs, work->input.flags });
         mInFrameCount++;
@@ -1135,9 +1393,15 @@ void C2VenusEnc::process(const std::unique_ptr<C2Work> &work,
         drainOutput(pool, work, true, true);
         stopAndUnmap();
     } else {
+        const uint64_t dt5 = diagNowUs();
         drainOutput(pool, work, false, false);
         reclaimOutputBufs();
+        if (dcount <= 300) {
+            ALOGI("DIAG f#%llu post=%llu total=%llu", (unsigned long long)dcount,
+                  (unsigned long long)(diagNowUs() - dt5), (unsigned long long)(diagNowUs() - dStart));
+        }
     }
+    dLastEnd = diagNowUs();
 }
 
 } // namespace android
