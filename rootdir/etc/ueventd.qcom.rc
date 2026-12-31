@@ -72,3 +72,9 @@ firmware_directories /vendor/firmware/
 /dev/qseecom            0666   system   drmrpc
 /dev/ion                0666   system   system
 /dev/goodix_fp          0660   system   system
+
+# PMI8994 dual-channel camera flash / torch LED (/sys/class/leds/white:flash)
+/sys/class/leds/white:flash  brightness        0666  system  camera
+/sys/class/leds/white:flash  flash_strobe      0666  system  camera
+/sys/class/leds/white:flash  flash_brightness  0666  system  camera
+/sys/class/leds/white:flash  flash_timeout     0666  system  camera
