@@ -18,3 +18,10 @@ debug.c2.use_dmabufheaps=1
 
 # NFC: NXP PN548 NCI HAL (stock nfc_nci.gree.default.so)
 ro.hardware.nfc_nci=gree.default
+
+# Bluetooth profiles (also set via PRODUCT_PRODUCT_PROPERTIES; kept here so
+# vendor-only flashes enable A2DP/AVRCP/HFP AG immediately).
+bluetooth.profile.a2dp.source.enabled=true
+bluetooth.profile.avrcp.target.enabled=true
+bluetooth.profile.avrcp.controller.enabled=true
+bluetooth.profile.hfp.ag.enabled=true

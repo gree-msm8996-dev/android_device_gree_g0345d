@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Enable in-call recording UI in LineageOS Dialer. Keep MIC source (1)
+         because the mainline q6voice path has no bidirectional VOICE_CALL mix. -->
+    <bool name="call_recording_enabled">true</bool>
+</resources>

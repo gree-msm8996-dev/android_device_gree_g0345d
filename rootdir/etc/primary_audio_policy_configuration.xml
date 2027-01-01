@@ -47,14 +47,32 @@
 
         <devicePort tagName="FM Tuner" type="AUDIO_DEVICE_IN_FM_TUNER" role="source">
         </devicePort>
+
+        <!-- Bluetooth HFP SCO ports (no address: BT device addresses are MACs
+             in AIDL, not ALSA CARD_x_DEV_y). The kernel primary AUX PCM path is
+             routed by q6voice/Radio HAL for calls. -->
+        <devicePort tagName="BT SCO Headset Out" type="AUDIO_DEVICE_OUT_BLUETOOTH_SCO_HEADSET"
+                    role="sink">
+            <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                     samplingRates="8000 16000"
+                     channelMasks="AUDIO_CHANNEL_OUT_MONO"/>
+        </devicePort>
+        <devicePort tagName="BT SCO Headset Mic" type="AUDIO_DEVICE_IN_BLUETOOTH_SCO_HEADSET"
+                    role="source">
+            <profile name="" format="AUDIO_FORMAT_PCM_16_BIT"
+                     samplingRates="8000 16000"
+                     channelMasks="AUDIO_CHANNEL_IN_MONO"/>
+        </devicePort>
     </devicePorts>
     <routes>
         <route type="mix" sink="Speaker"
                sources="primary output"/>
         <route type="mix" sink="Earpiece"
                sources="primary output"/>
+        <route type="mix" sink="BT SCO Headset Out"
+               sources="primary output"/>
         <route type="mix" sink="primary input"
-               sources="Built-In Mic"/>
+               sources="Built-In Mic,BT SCO Headset Mic"/>
 
         <route type="mix" sink="fm_tuner"
                sources="FM Tuner"/>

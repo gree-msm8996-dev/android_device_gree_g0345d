@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.gree.g0345d.ims">
     <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING" />
     <application
         android:label="G0345D IMS"
         android:allowBackup="false"

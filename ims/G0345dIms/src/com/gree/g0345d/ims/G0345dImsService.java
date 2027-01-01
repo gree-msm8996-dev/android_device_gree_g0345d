@@ -1,6 +1,8 @@
 package com.gree.g0345d.ims;
 
 import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioDeviceAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.LocalSocket;
@@ -56,8 +58,11 @@ public class G0345dImsService extends ImsService {
     private volatile OutputStream mIpcOut;
     private AudioManager mAudioManager;
     private AudioManager.OnCommunicationDeviceChangedListener mCommDeviceListener;
+    private volatile int mCommDeviceType = -1;
     private volatile boolean mVolumeRunning = false;
     private volatile int mLastVolumeStep = -1;
+    private volatile boolean mRouteRunning = false;
+    private volatile String mLastRoute = "";
 
     @Override
     public void onCreate() {
@@ -79,6 +84,7 @@ public class G0345dImsService extends ImsService {
         }
         mRunning = false;
         mVolumeRunning = false;
+        mRouteRunning = false;
         Thread t = mIpcThread;
         if (t != null) {
             t.interrupt();
@@ -171,15 +177,57 @@ public class G0345dImsService extends ImsService {
                 writeCallRoute(null);
                 return;
             }
-            writeCallRoute(mAudioManager.getCommunicationDevice());
+            /* Avoid getCommunicationDevice()/isBluetoothScoOn() in the monitor:
+             * both synchronously enter AudioDeviceBroker under mDeviceStateLock
+             * (the latter also binds to BluetoothHeadset audio state).  Calling
+             * them from IMS' 100 ms poller or listener stalls AudioDeviceBroker
+             * message handling, delaying SCO route updates and call switches. */
             mCommDeviceListener = new AudioManager.OnCommunicationDeviceChangedListener() {
                 @Override
                 public void onCommunicationDeviceChanged(AudioDeviceInfo device) {
-                    writeCallRoute(device);
+                    mCommDeviceType = device != null ? device.getType() : -1;
+                    writeCallRouteType(mCommDeviceType);
                 }
             };
             mAudioManager.addOnCommunicationDeviceChangedListener(
                     getMainExecutor(), mCommDeviceListener);
+            // Poll the native AudioPolicy device list for USAGE_VOICE_COMMUNICATION;
+            // this queries AudioSystem/APM directly and never takes the
+            // AudioDeviceBroker lock or BluetoothHeadset binder lock.
+            mRouteRunning = true;
+            final AudioAttributes voiceAttrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+            Thread routeThread = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    while (mRouteRunning) {
+                        try {
+                            List<AudioDeviceAttributes> routed =
+                                    mAudioManager.getDevicesForAttributes(voiceAttrs);
+                            boolean speaker = (mCommDeviceType == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
+                            if (routed != null) {
+                                for (AudioDeviceAttributes attr : routed) {
+                                    if (attr.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                                        speaker = true;
+                                    }
+                                }
+                            }
+                            writeCallRouteType(speaker
+                                    ? AudioDeviceInfo.TYPE_BUILTIN_SPEAKER : -1);
+                        } catch (Throwable ignored) {
+                        }
+                        try {
+                            Thread.sleep(100);
+                        } catch (InterruptedException ignored) {
+                            if (!mRouteRunning) break;
+                        }
+                    }
+                }
+            }, "G0345dImsRoute");
+            routeThread.setDaemon(true);
+            routeThread.start();
         } catch (Throwable t) {
             Log.w(TAG, "call route monitor setup failed", t);
             writeCallRoute(null);
@@ -233,16 +281,40 @@ public class G0345dImsService extends ImsService {
         }
     }
 
-    private void writeCallRoute(AudioDeviceInfo device) {
-        String route = "earpiece";
-        if (device != null) {
-            int type = device.getType();
-            if (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
-                route = "speaker";
+    private boolean isAnalogUsbAudioAttached() {
+        String[] paths = {
+            "/sys/bus/i2c/devices/3-0067/audio_accessory",
+            "/sys/bus/i2c/devices/1-0067/audio_accessory"
+        };
+        for (String path : paths) {
+            try (java.io.FileInputStream fis = new java.io.FileInputStream(path)) {
+                return fis.read() == '1';
+            } catch (Throwable ignored) {
             }
         }
-        Log.i(TAG, "call route -> " + route
-                + (device != null ? " (type=" + device.getType() + ")" : " (none)"));
+        return false;
+    }
+
+    private void writeCallRoute(AudioDeviceInfo device) {
+        writeCallRouteType(device != null ? device.getType() : -1);
+    }
+
+    private synchronized void writeCallRouteType(int type) {
+        /* Keep all headset call audio on the phone's own earpiece/speaker
+         * and body microphones, matching the unplugged call path.  Bluetooth
+         * SCO and USB/wired headsets are still selected by Telecom as the
+         * communication device, but the cellular voice path stays on
+         * earpiece/speaker so call setup and earpiece<->speaker switching are
+         * fast and do not depend on SCO or USB audio plumbing. */
+        String route = "earpiece";
+        if (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+            route = "speaker";
+        }
+        if (route.equals(mLastRoute)) {
+            return;
+        }
+        mLastRoute = route;
+        Log.i(TAG, "call route -> " + route + " (type=" + type + ")");
         try (FileOutputStream fos = new FileOutputStream("/dev/g0345d_call_route")) {
             fos.write((route + "\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {

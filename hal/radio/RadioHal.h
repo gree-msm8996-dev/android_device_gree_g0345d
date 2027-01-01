@@ -466,6 +466,9 @@ private:
     std::atomic<uint8_t> lastIncomingCallType_{0};
     bool voiceAudioActive_ = false;
     bool voiceAudioIsVolte_ = false;
+    bool voiceHasAudioCall_ = false;
+    bool voiceCallIsVolte_ = false;
+    int voiceInactiveTicks_ = 0;
     std::string voiceAudioRoute_ = "earpiece";
     int voiceAudioVolumeStep_ = -1;
     int voiceRxFd_ = -1;

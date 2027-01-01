@@ -26,6 +26,14 @@ PRODUCT_SOONG_NAMESPACES += \
 PRODUCT_PACKAGES += \
     TimeKeep
 
+# Bluetooth profiles: AOSP disables A2DP/AVRCP/HFP by default; enable AG/target
+# so paired headsets can play media and use HFP SCO for calls.
+PRODUCT_PRODUCT_PROPERTIES += \
+    bluetooth.profile.a2dp.source.enabled=true \
+    bluetooth.profile.avrcp.target.enabled=true \
+    bluetooth.profile.avrcp.controller.enabled=true \
+    bluetooth.profile.hfp.ag.enabled=true
+
 # Vendor package.
 $(call inherit-product, vendor/gree/g0345d/g0345d-vendor.mk)
 
@@ -114,15 +122,23 @@ PRODUCT_VENDOR_PROPERTIES += \
 # Device addresses pin each policy port to its ALSA PCM device.
 PRODUCT_COPY_FILES += \
     hardware/interfaces/audio/aidl/default/audio_effects_config.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_effects_config.xml \
-    device/google/cuttlefish/shared/config/audio/policy/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
+    $(LOCAL_PATH)/rootdir/etc/audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_configuration.xml \
     $(LOCAL_PATH)/rootdir/etc/primary_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/primary_audio_policy_configuration.xml \
     $(LOCAL_PATH)/rootdir/etc/audio_policy_volumes.xml:$(TARGET_COPY_OUT_VENDOR)/etc/audio_policy_volumes.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_audio_policy_configuration_7_0.xml \
     frameworks/av/services/audiopolicy/config/bluetooth_with_le_audio_policy_configuration_7_0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/bluetooth_with_le_audio_policy_configuration_7_0.xml \
     $(LOCAL_PATH)/rootdir/etc/default_volume_tables.xml:$(TARGET_COPY_OUT_VENDOR)/etc/default_volume_tables.xml \
-    frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml
+    frameworks/av/services/audiopolicy/config/r_submix_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/r_submix_audio_policy_configuration.xml \
+    frameworks/av/services/audiopolicy/config/usb_audio_policy_configuration.xml:$(TARGET_COPY_OUT_VENDOR)/etc/usb_audio_policy_configuration.xml \
+    $(LOCAL_PATH)/rootdir/etc/permissions/privapp-permissions-g0345d.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/privapp-permissions-g0345d.xml
 
 # Init scripts and fstab
+# AIDL USB HAL (reports TUSB320 Type-C port so Settings can expose MTP/PTP/
+# file transfer controls) and Dialer RRO enabling call recording.
+PRODUCT_PACKAGES += \
+    android.hardware.usb-service.example \
+    g0345d-dialer-overlay
+
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.qcom \
     $(LOCAL_PATH)/rootdir/etc/fstab.qcom:$(TARGET_COPY_OUT_RAMDISK)/fstab.qcom \
@@ -130,7 +146,8 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/init.mainline.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.mainline.usb.rc \
     $(LOCAL_PATH)/rootdir/etc/ueventd.qcom.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc \
     $(LOCAL_PATH)/rootdir/bin/g0345d-audio-init.sh:$(TARGET_COPY_OUT_VENDOR)/bin/g0345d-audio-init.sh \
-    $(LOCAL_PATH)/rootdir/bin/g0345d-audio-mic-route.sh:$(TARGET_COPY_OUT_VENDOR)/bin/g0345d-audio-mic-route.sh
+    $(LOCAL_PATH)/rootdir/bin/g0345d-audio-mic-route.sh:$(TARGET_COPY_OUT_VENDOR)/bin/g0345d-audio-mic-route.sh \
+    $(LOCAL_PATH)/rootdir/bin/g0345d-usb-audio-route.sh:$(TARGET_COPY_OUT_VENDOR)/bin/g0345d-usb-audio-route.sh
 
 # QCA6174 Wi-Fi / Bluetooth firmware (ath10k + hci_qca).
 # board.bin is G0345D's stock bdwlan30_ch0.bin; do not ship board-2.bin so
