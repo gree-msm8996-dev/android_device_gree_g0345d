@@ -6,3 +6,6 @@
 /(vendor|system/vendor)/bin/hw/android\.hardware\.ir@1\.0-service\.g0345d u:object_r:hal_ir_default_exec:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.gnss-service\.g0345d u:object_r:hal_gnss_default_exec:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.media\.omx@1\.0-service\.g0345d u:object_r:mediacodec_exec:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.thermal-service\.pixel u:object_r:hal_thermal_default_exec:s0
+/(vendor|system/vendor)/bin/thermal-init\.sh u:object_r:vendor_thermal_init_exec:s0
+/dev/cpu_dma_latency u:object_r:latency_device:s0

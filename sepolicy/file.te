@@ -1,0 +1,2 @@
+# Power HAL (libperfmgr) PM QoS latency device.
+type latency_device, dev_type;

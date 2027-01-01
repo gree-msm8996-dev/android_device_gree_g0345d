@@ -49,9 +49,13 @@ on early-boot
     chmod 0666 /dev/g0345d_call_route
 
 on boot
+    # Disable legacy system-APEX power example HAL (if present on an older
+    # system partition) so our vendor libperfmgr service owns IPower/default.
+    stop vendor.power-default
     start vendor.audio-route
     start vendor.rmtfs
     start vendor.modem-start
+    start vendor.thermal-init
     chown system graphics /dev/dri/card0
     chmod 0660 /dev/dri/card0
     chown system graphics /dev/dri/card1
@@ -88,3 +92,18 @@ on property:vendor.modem.start=1
 
 on property:vendor.modem.stop=1
     start vendor.modem-stop
+
+# Power HAL (libperfmgr) applies hints only once vendor.powerhal.init is 1.
+on property:sys.boot_completed=1
+    setprop vendor.powerhal.init 1
+
+on charger
+    setprop vendor.powerhal.init 1
+
+# Hand the HAL-monitored thermal zones to user_space and start the Pixel
+# thermal HAL (see scripts/thermal-init.sh).
+service vendor.thermal-init /vendor/bin/thermal-init.sh
+    user root
+    group root
+    oneshot
+    disabled

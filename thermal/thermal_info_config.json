@@ -1,0 +1,160 @@
+{
+    "Comment": "g0345d (MSM8996), mainline thermal zones. Kernel trips protect the SoC; this HAL reports temperatures and skin/battery status to Android. G0345D's PM8994 emmc_therm channel (0x74) reads saturated/-40 C on this board, so it is kept in the kernel DTB but excluded from VIRTUAL-SKIN; the skin weighting uses the remaining PM8994 board thermistors renormalised from the stock G0345D split: battery 0.2143, quiet 0.5, msm 0.2857. Skin throttle steps 41/43/45/47/51 C (clear 2 C lower). Big cores (cpufreq-cpu2, cpu2+3) are capped like stock, at the nearest mainline OPP at or below the targets: 2.15/1.90/1.55/1.04/0.81/0.31 GHz.",
+    "Sensors": [
+        {
+            "Name": "cpu0-thermal",
+            "Type": "CPU",
+            "HotThreshold": [
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN"
+            ],
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "cpu2-thermal",
+            "Type": "CPU",
+            "HotThreshold": [
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN"
+            ],
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "gpu-top-thermal",
+            "Type": "GPU",
+            "HotThreshold": [
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN"
+            ],
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "qcom-battery",
+            "Type": "BATTERY",
+            "HotThreshold": [
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                60.0
+            ],
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "quiet-thermal",
+            "Type": "UNKNOWN",
+            "Hidden": true,
+            "HotThreshold": [
+                "NAN",
+                37.0,
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN"
+            ],
+            "HotHysteresis": [
+                0.0,
+                2.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+            ],
+            "Multiplier": 0.001,
+            "TripPointIgnorable": true
+        },
+        {
+            "Name": "msm-thermal",
+            "Type": "UNKNOWN",
+            "Hidden": true,
+            "HotThreshold": [
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN",
+                "NAN"
+            ],
+            "Multiplier": 0.001
+        },
+        {
+            "Name": "VIRTUAL-SKIN",
+            "Type": "SKIN",
+            "VirtualSensor": true,
+            "TriggerSensor": "quiet-thermal",
+            "Formula": "WEIGHTED_AVG",
+            "Combination": [
+                "qcom-battery",
+                "quiet-thermal",
+                "msm-thermal"
+            ],
+            "Coefficient": [
+                0.2143,
+                0.5,
+                0.2857
+            ],
+            "HotThreshold": [
+                "NAN",
+                41.0,
+                43.0,
+                45.0,
+                47.0,
+                51.0,
+                55.0
+            ],
+            "HotHysteresis": [
+                0.0,
+                2.0,
+                2.0,
+                2.0,
+                2.0,
+                2.0,
+                2.0
+            ],
+            "Multiplier": 0.001,
+            "Monitor": true,
+            "PollingDelay": 60000,
+            "PassiveDelay": 7000,
+            "BindedCdevInfo": [
+                {
+                    "CdevRequest": "cpufreq-cpu2",
+                    "LimitInfo": [
+                        0,
+                        3,
+                        8,
+                        15,
+                        18,
+                        24,
+                        24
+                    ]
+                }
+            ]
+        }
+    ],
+    "CoolingDevices": [
+        {
+            "Name": "cpufreq-cpu2",
+            "Type": "CPU"
+        }
+    ]
+}

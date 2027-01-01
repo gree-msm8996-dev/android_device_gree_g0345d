@@ -10,8 +10,16 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/developer_gsi_keys.mk)
 $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/emulated_storage.mk)
 
-# Soong namespaces for official mainline USB Gadget HAL APEX.
-PRODUCT_SOONG_NAMESPACES += hardware/mainline
+# Soong namespaces for official mainline USB Gadget HAL APEX and Pixel
+# thermal / libperfmgr power HAL.
+PRODUCT_SOONG_NAMESPACES += \
+    hardware/mainline \
+    hardware/google/interfaces \
+    hardware/google/pixel \
+    hardware/google/pixel/power-libperfmgr \
+    hardware/google/pixel/thermal \
+    hardware/google/pixel/pixelstats \
+    hardware/lineage/interfaces/power-libperfmgr
 
 # TimeKeep: userspace persistence for the read-only PM8994 RTC
 # (hardware/sony/timekeep; restore runs in init, receiver stores on TIME_SET/SHUTDOWN).
@@ -80,7 +88,8 @@ PRODUCT_PACKAGES += \
     android.hardware.health-service.example \
     android.hardware.security.keymint-service.nonsecure \
     com.android.hardware.audio \
-    com.android.hardware.power \
+    android.hardware.thermal-service.pixel \
+    android.hardware.power-service.lineage-libperfmgr \
     com.android.hardware.gatekeeper.nonsecure \
     com.android.hardware.memtrack \
     com.android.hardware.usb.gadget.mainline \
@@ -90,6 +99,12 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.vulkan.level-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level-0.xml \
     frameworks/native/data/etc/android.hardware.vulkan.version-1_1.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version-1_1.xml
+
+# Pixel thermal HAL and libperfmgr power HAL configuration.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/thermal/thermal_info_config.json:$(TARGET_COPY_OUT_VENDOR)/etc/thermal_info_config.json \
+    $(LOCAL_PATH)/power/powerhint.json:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.json \
+    $(LOCAL_PATH)/scripts/thermal-init.sh:$(TARGET_COPY_OUT_VENDOR)/bin/thermal-init.sh
 
 PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.vulkan=freedreno
