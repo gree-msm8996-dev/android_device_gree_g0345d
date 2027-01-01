@@ -43,3 +43,7 @@ if [ ! -e /dev/g0345d_call_route ]; then
     echo earpiece > /dev/g0345d_call_route
 fi
 chmod 0666 /dev/g0345d_call_route
+if [ ! -e /dev/g0345d_call_volume ]; then
+    echo 0 > /dev/g0345d_call_volume
+fi
+chmod 0666 /dev/g0345d_call_volume

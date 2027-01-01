@@ -467,6 +467,7 @@ private:
     bool voiceAudioActive_ = false;
     bool voiceAudioIsVolte_ = false;
     std::string voiceAudioRoute_ = "earpiece";
+    int voiceAudioVolumeStep_ = -1;
     int voiceRxFd_ = -1;
     int voiceTxFd_ = -1;
     int voiceCtlFd_ = -1;

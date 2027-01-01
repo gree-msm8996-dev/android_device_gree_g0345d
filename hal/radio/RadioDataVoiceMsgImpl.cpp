@@ -837,6 +837,15 @@ std::string readCallRoute() {
     return "earpiece";
 }
 
+int readCallVolumeStep() {
+    std::ifstream volFile("/dev/g0345d_call_volume");
+    int step = 0;
+    if (!(volFile >> step)) return 0;
+    if (step < 0) return 0;
+    if (step > 5) return 5;
+    return step;
+}
+
 int ensureVoiceCtlFd(int& ctlFd) {
     if (ctlFd < 0) {
         ctlFd = open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
@@ -905,7 +914,7 @@ void setIntervalRange(struct snd_interval* iv, unsigned int minVal, unsigned int
     iv->integer = 1;
 }
 
-int openVoicePcm(const char* devPath) {
+int openVoicePcm(const char* devPath, unsigned int rate) {
     int fd = open(devPath, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         RLOGW("q6voice: open(%s) failed: %s", devPath, strerror(errno));
@@ -926,7 +935,7 @@ int openVoicePcm(const char* devPath) {
     setMaskInterval(&hp.masks[SNDRV_PCM_HW_PARAM_FORMAT - SNDRV_PCM_HW_PARAM_FIRST_MASK],
                     SNDRV_PCM_FORMAT_S16_LE, SNDRV_PCM_FORMAT_S16_LE);
     setIntervalRange(&hp.intervals[SNDRV_PCM_HW_PARAM_CHANNELS - SNDRV_PCM_HW_PARAM_FIRST_INTERVAL], 1, 1);
-    setIntervalRange(&hp.intervals[SNDRV_PCM_HW_PARAM_RATE - SNDRV_PCM_HW_PARAM_FIRST_INTERVAL], 8000, 8000);
+    setIntervalRange(&hp.intervals[SNDRV_PCM_HW_PARAM_RATE - SNDRV_PCM_HW_PARAM_FIRST_INTERVAL], rate, rate);
     setIntervalRange(&hp.intervals[SNDRV_PCM_HW_PARAM_PERIOD_SIZE - SNDRV_PCM_HW_PARAM_FIRST_INTERVAL], 1024, 1024);
     setIntervalRange(&hp.intervals[SNDRV_PCM_HW_PARAM_PERIODS - SNDRV_PCM_HW_PARAM_FIRST_INTERVAL], 2, 2);
     hp.rmask = ~0u;
@@ -1101,14 +1110,16 @@ bool RadioVoiceImpl::startVoiceAudioLocked(bool isVolte, const std::string& rout
     applyAudioMicRoute(voiceCtlFd_, speaker ? "speaker" : "earpiece");
     voiceMixerSet(voiceCtlFd_, rxCtrl, 1);
     voiceMixerSet(voiceCtlFd_, capCtrl, 1);
-    int rxFd = openVoicePcm(rxDev);
+    /* VoLTE carries AMR-WB (16 kHz); CS-Voice is narrowband (8 kHz). */
+    const unsigned int pcmRate = isVolte ? 16000u : 8000u;
+    int rxFd = openVoicePcm(rxDev, pcmRate);
     if (rxFd < 0) {
         voiceMixerSet(voiceCtlFd_, rxCtrl, 0);
         voiceMixerSet(voiceCtlFd_, capCtrl, 0);
         applyAudioMicRoute(voiceCtlFd_, "record");
         return false;
     }
-    int txFd = openVoicePcm(txDev);
+    int txFd = openVoicePcm(txDev, pcmRate);
     if (txFd < 0) {
         close(rxFd);
         voiceMixerSet(voiceCtlFd_, rxCtrl, 0);
@@ -1132,9 +1143,12 @@ bool RadioVoiceImpl::startVoiceAudioLocked(bool isVolte, const std::string& rout
     voiceAudioActive_ = true;
     voiceAudioIsVolte_ = isVolte;
     voiceAudioRoute_ = speaker ? "speaker" : "earpiece";
-    RLOGI("q6voice: started %s %s call audio (%s rx=%d tx=%d)",
+    voiceAudioVolumeStep_ = readCallVolumeStep();
+    voiceMixerSet(voiceCtlFd_, "Voice Rx Gain", voiceAudioVolumeStep_);
+    RLOGI("q6voice: started %s %s call audio (%s rx=%d tx=%d, vol_step=%d)",
           speaker ? "speaker" : "earpiece",
-          isVolte ? "VoLTE" : "CS-Voice", rxDev, rxFd, txFd);
+          isVolte ? "VoLTE" : "CS-Voice", rxDev, rxFd, txFd,
+          voiceAudioVolumeStep_);
     return true;
 }
 
@@ -1179,7 +1193,7 @@ bool RadioVoiceImpl::switchVoiceAudioRouteLocked(const std::string& route) {
     voiceMixerSet(voiceCtlFd_, oldRxCtrl, 0);
     applyAudioMicRoute(voiceCtlFd_, toSpeaker ? "speaker" : "earpiece");
 
-    int txFd = openVoicePcm(txDev);
+    int txFd = openVoicePcm(txDev, voiceAudioIsVolte_ ? 16000u : 8000u);
     if (txFd < 0) {
         RLOGW("q6voice: reopen capture %s failed: %s", txDev, strerror(errno));
         return false;
@@ -1190,6 +1204,8 @@ bool RadioVoiceImpl::switchVoiceAudioRouteLocked(const std::string& route) {
     }
     voiceTxFd_ = txFd;
     voiceAudioRoute_ = toSpeaker ? "speaker" : "earpiece";
+    voiceAudioVolumeStep_ = readCallVolumeStep();
+    voiceMixerSet(voiceCtlFd_, "Voice Rx Gain", voiceAudioVolumeStep_);
     auto us = std::chrono::duration_cast<std::chrono::microseconds>(
                   std::chrono::steady_clock::now() - t0).count();
     RLOGI("q6voice: switch %s%s took %lld us ok=%d (capture rebuilt, mic=%s)",
@@ -1204,6 +1220,12 @@ void RadioVoiceImpl::voiceRouteMonitorLoop() {
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
         std::lock_guard<std::mutex> alk(audioMu_);
         if (!voiceAudioActive_) continue;
+        int volStep = readCallVolumeStep();
+        if (volStep != voiceAudioVolumeStep_) {
+            voiceAudioVolumeStep_ = volStep;
+            voiceMixerSet(voiceCtlFd_, "Voice Rx Gain", volStep);
+            RLOGI("q6voice: call volume step -> %d", volStep);
+        }
         std::string route = readCallRoute();
         if (route == voiceAudioRoute_) continue;
         RLOGI("q6voice: route change %s -> %s", voiceAudioRoute_.c_str(), route.c_str());

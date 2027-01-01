@@ -47,6 +47,8 @@ on early-boot
     chmod 0755 /vendor/bin/g0345d-audio-mic-route.sh
     write /dev/g0345d_call_route earpiece
     chmod 0666 /dev/g0345d_call_route
+    write /dev/g0345d_call_volume 0
+    chmod 0666 /dev/g0345d_call_volume
 
 on boot
     # Disable legacy system-APEX power example HAL (if present on an older

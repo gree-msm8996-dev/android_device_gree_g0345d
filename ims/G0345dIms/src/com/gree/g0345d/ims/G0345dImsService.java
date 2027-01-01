@@ -56,12 +56,15 @@ public class G0345dImsService extends ImsService {
     private volatile OutputStream mIpcOut;
     private AudioManager mAudioManager;
     private AudioManager.OnCommunicationDeviceChangedListener mCommDeviceListener;
+    private volatile boolean mVolumeRunning = false;
+    private volatile int mLastVolumeStep = -1;
 
     @Override
     public void onCreate() {
         super.onCreate();
         Log.i(TAG, "onCreate");
         startCallRouteMonitor();
+        startCallVolumeMonitor();
         startIpcLoop();
     }
 
@@ -75,6 +78,7 @@ public class G0345dImsService extends ImsService {
             }
         }
         mRunning = false;
+        mVolumeRunning = false;
         Thread t = mIpcThread;
         if (t != null) {
             t.interrupt();
@@ -179,6 +183,53 @@ public class G0345dImsService extends ImsService {
         } catch (Throwable t) {
             Log.w(TAG, "call route monitor setup failed", t);
             writeCallRoute(null);
+        }
+    }
+
+    /**
+     * Publish the active STREAM_VOICE_CALL volume as a 0..5 ADSP CVP step.
+     * 0 is maximum volume, 5 is the lowest gain step (matching stock's
+     * inverted VSS_IVOLUME_CMD_SET_STEP mapping).
+     */
+    private void startCallVolumeMonitor() {
+        mVolumeRunning = true;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (mVolumeRunning) {
+                    writeCallVolume();
+                    try {
+                        Thread.sleep(150);
+                    } catch (InterruptedException ignored) {
+                        if (!mVolumeRunning) break;
+                    }
+                }
+            }
+        }, "G0345dImsVolume");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void writeCallVolume() {
+        if (mAudioManager == null) return;
+        try {
+            int idx = mAudioManager.getStreamVolume(AudioManager.STREAM_VOICE_CALL);
+            int max = mAudioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL);
+            int min = mAudioManager.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL);
+            int step = 0;
+            if (max > min) {
+                step = Math.round((max - idx) * 5.0f / (max - min));
+            }
+            if (step < 0) step = 0;
+            if (step > 5) step = 5;
+            if (step == mLastVolumeStep) return;
+            try (FileOutputStream fos = new FileOutputStream("/dev/g0345d_call_volume")) {
+                fos.write((step + "\n").getBytes(StandardCharsets.UTF_8));
+                mLastVolumeStep = step;
+                Log.i(TAG, "call volume index=" + idx + "/" + max + " -> step " + step);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "write call volume failed: " + t.getMessage());
         }
     }
 
