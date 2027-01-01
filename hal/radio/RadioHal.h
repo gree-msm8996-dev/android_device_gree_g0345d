@@ -450,6 +450,7 @@ private:
     void updateVoiceAudioFromCalls(bool hasAudioCall, bool isVolte);
     bool startVoiceAudioLocked(bool isVolte, const std::string& route);
     void closeVoiceAudioLocked();
+    bool switchVoiceAudioRouteLocked(const std::string& route);
     void voiceRouteMonitorLoop();
 
     QmiClient& qmi_;
@@ -468,6 +469,7 @@ private:
     std::string voiceAudioRoute_ = "earpiece";
     int voiceRxFd_ = -1;
     int voiceTxFd_ = -1;
+    int voiceCtlFd_ = -1;
 };
 
 class RadioMessagingImpl : public ::aidl::android::hardware::radio::messaging::BnRadioMessaging {

@@ -837,53 +837,49 @@ std::string readCallRoute() {
     return "earpiece";
 }
 
-void runTinymix(const char* ctrl, const char* val) {
-    pid_t pid = fork();
-    if (pid == 0) {
-        int devnull = open("/dev/null", O_WRONLY);
-        if (devnull >= 0) {
-            dup2(devnull, STDOUT_FILENO);
-            dup2(devnull, STDERR_FILENO);
-            close(devnull);
+int ensureVoiceCtlFd(int& ctlFd) {
+    if (ctlFd < 0) {
+        ctlFd = open("/dev/snd/controlC0", O_RDWR | O_CLOEXEC);
+        if (ctlFd < 0) {
+            RLOGW("q6voice: open controlC0 failed: %s", strerror(errno));
         }
-        char* const argv[] = {
-            const_cast<char*>("/vendor/bin/tinymix"),
-            const_cast<char*>(ctrl),
-            const_cast<char*>(val),
-            nullptr,
-        };
-        execv("/vendor/bin/tinymix", argv);
-        _exit(127);
     }
-    if (pid > 0) {
-        int st = 0;
-        waitpid(pid, &st, 0);
-    }
+    return ctlFd;
 }
 
-void runAudioMicRoute(const char* route) {
-    pid_t pid = fork();
-    if (pid == 0) {
-        int devnull = open("/dev/null", O_WRONLY);
-        if (devnull >= 0) {
-            dup2(devnull, STDOUT_FILENO);
-            dup2(devnull, STDERR_FILENO);
-            close(devnull);
+bool voiceMixerSet(int& ctlFd, const char* ctrl, int val) {
+    if (ensureVoiceCtlFd(ctlFd) < 0) return false;
+    struct snd_ctl_elem_value ev{};
+    ev.id.iface = SNDRV_CTL_ELEM_IFACE_MIXER;
+    strncpy(reinterpret_cast<char*>(ev.id.name), ctrl, sizeof(ev.id.name) - 1);
+    ev.value.integer.value[0] = val;
+    if (ioctl(ctlFd, SNDRV_CTL_IOCTL_ELEM_WRITE, &ev) < 0) {
+        RLOGW("q6voice: mixer set '%s'=%d failed: %s", ctrl, val, strerror(errno));
+        if (errno == ENODEV) {
+            close(ctlFd);
+            ctlFd = -1;
         }
-        char* const argv[] = {
-            const_cast<char*>("/vendor/bin/g0345d-audio-mic-route.sh"),
-            const_cast<char*>(route),
-            nullptr,
-        };
-        execv("/vendor/bin/g0345d-audio-mic-route.sh", argv);
-        _exit(127);
+        return false;
     }
-    if (pid > 0) {
-        int st = 0;
-        waitpid(pid, &st, 0);
-        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) {
-            RLOGW("q6voice: mic route %s failed (status=%d)", route, st);
-        }
+    return true;
+}
+
+void applyAudioMicRoute(int& ctlFd, const char* route) {
+    /*
+     * Match stock routing: the handset path uses the main mic on
+     * ADC5/SLIM TX5, while the speaker path uses the side mic on
+     * ADC6/SLIM TX7 to avoid acoustic feedback from the bottom speaker.
+     * The capture stream must be closed and reopened around this change
+     * because the SLIM TX port and AFE channel map are fixed at hw_params.
+     */
+    if (route && strcmp(route, "speaker") == 0) {
+        voiceMixerSet(ctlFd, "AIF1_CAP Mixer SLIM TX5", 0);
+        voiceMixerSet(ctlFd, "AIF1_CAP Mixer SLIM TX7", 1);
+        voiceMixerSet(ctlFd, "ADC6 Volume", 18);
+    } else {
+        voiceMixerSet(ctlFd, "AIF1_CAP Mixer SLIM TX7", 0);
+        voiceMixerSet(ctlFd, "AIF1_CAP Mixer SLIM TX5", 1);
+        voiceMixerSet(ctlFd, "ADC5 Volume", 18);
     }
 }
 
@@ -1075,15 +1071,16 @@ void RadioVoiceImpl::closeVoiceAudioLocked() {
             rxCtrl = voiceAudioIsVolte_ ? "SLIMBUS_0_RX Voice Mixer VoLTE"
                                         : "SLIMBUS_0_RX Voice Mixer CS-Voice";
         }
-        runTinymix(rxCtrl, "0");
-        runTinymix(voiceAudioIsVolte_ ? "VoLTE Capture Mixer SLIMBUS_0_TX"
-                                      : "CS-Voice Capture Mixer SLIMBUS_0_TX", "0");
+        voiceMixerSet(voiceCtlFd_, rxCtrl, 0);
+        voiceMixerSet(voiceCtlFd_,
+                      voiceAudioIsVolte_ ? "VoLTE Capture Mixer SLIMBUS_0_TX"
+                                         : "CS-Voice Capture Mixer SLIMBUS_0_TX", 0);
         RLOGI("q6voice: closed %s %s call audio",
               speaker ? "speaker" : "earpiece",
               voiceAudioIsVolte_ ? "VoLTE" : "CS-Voice");
         voiceAudioActive_ = false;
     }
-    runAudioMicRoute("record");
+    applyAudioMicRoute(voiceCtlFd_, "record");
 }
 
 bool RadioVoiceImpl::startVoiceAudioLocked(bool isVolte, const std::string& route) {
@@ -1101,22 +1098,22 @@ bool RadioVoiceImpl::startVoiceAudioLocked(bool isVolte, const std::string& rout
     const char* rxDev = isVolte ? "/dev/snd/pcmC0D9p" : "/dev/snd/pcmC0D8p";
     const char* txDev = isVolte ? "/dev/snd/pcmC0D9c" : "/dev/snd/pcmC0D8c";
 
-    runAudioMicRoute(speaker ? "speaker" : "earpiece");
-    runTinymix(rxCtrl, "1");
-    runTinymix(capCtrl, "1");
+    applyAudioMicRoute(voiceCtlFd_, speaker ? "speaker" : "earpiece");
+    voiceMixerSet(voiceCtlFd_, rxCtrl, 1);
+    voiceMixerSet(voiceCtlFd_, capCtrl, 1);
     int rxFd = openVoicePcm(rxDev);
     if (rxFd < 0) {
-        runTinymix(rxCtrl, "0");
-        runTinymix(capCtrl, "0");
-        runAudioMicRoute("record");
+        voiceMixerSet(voiceCtlFd_, rxCtrl, 0);
+        voiceMixerSet(voiceCtlFd_, capCtrl, 0);
+        applyAudioMicRoute(voiceCtlFd_, "record");
         return false;
     }
     int txFd = openVoicePcm(txDev);
     if (txFd < 0) {
         close(rxFd);
-        runTinymix(rxCtrl, "0");
-        runTinymix(capCtrl, "0");
-        runAudioMicRoute("record");
+        voiceMixerSet(voiceCtlFd_, rxCtrl, 0);
+        voiceMixerSet(voiceCtlFd_, capCtrl, 0);
+        applyAudioMicRoute(voiceCtlFd_, "record");
         return false;
     }
     /* open() boots q6voice (both FE streams open => CVP/MVM path start).
@@ -1125,9 +1122,9 @@ bool RadioVoiceImpl::startVoiceAudioLocked(bool isVolte, const std::string& rout
     if (prepareVoicePcm(rxFd, rxDev) < 0 || prepareVoicePcm(txFd, txDev) < 0) {
         close(txFd);
         close(rxFd);
-        runTinymix(rxCtrl, "0");
-        runTinymix(capCtrl, "0");
-        runAudioMicRoute("record");
+        voiceMixerSet(voiceCtlFd_, rxCtrl, 0);
+        voiceMixerSet(voiceCtlFd_, capCtrl, 0);
+        applyAudioMicRoute(voiceCtlFd_, "record");
         return false;
     }
     voiceRxFd_ = rxFd;
@@ -1141,17 +1138,80 @@ bool RadioVoiceImpl::startVoiceAudioLocked(bool isVolte, const std::string& rout
     return true;
 }
 
+bool RadioVoiceImpl::switchVoiceAudioRouteLocked(const std::string& route) {
+    if (!voiceAudioActive_ || route == voiceAudioRoute_) return true;
+    const bool toSpeaker = (route == "speaker");
+    const bool wasSpeaker = (voiceAudioRoute_ == "speaker");
+    const char* oldRxCtrl;
+    const char* newRxCtrl;
+    if (wasSpeaker) {
+        oldRxCtrl = voiceAudioIsVolte_ ? "QUAT_MI2S_RX Voice Mixer VoLTE"
+                                       : "QUAT_MI2S_RX Voice Mixer CS-Voice";
+    } else {
+        oldRxCtrl = voiceAudioIsVolte_ ? "SLIMBUS_0_RX Voice Mixer VoLTE"
+                                       : "SLIMBUS_0_RX Voice Mixer CS-Voice";
+    }
+    if (toSpeaker) {
+        newRxCtrl = voiceAudioIsVolte_ ? "QUAT_MI2S_RX Voice Mixer VoLTE"
+                                       : "QUAT_MI2S_RX Voice Mixer CS-Voice";
+    } else {
+        newRxCtrl = voiceAudioIsVolte_ ? "SLIMBUS_0_RX Voice Mixer VoLTE"
+                                       : "SLIMBUS_0_RX Voice Mixer CS-Voice";
+    }
+    const char* txDev = voiceAudioIsVolte_ ? "/dev/snd/pcmC0D9c"
+                                           : "/dev/snd/pcmC0D8c";
+
+    auto t0 = std::chrono::steady_clock::now();
+    /*
+     * Switch the microphone together with the downlink.  TX5 (main mic)
+     * and TX7 (side mic) need different WCD9335 SLIM ports and AFE
+     * channel maps, which are only programmed at hw_params time.  Close
+     * only the capture stream to tear down the DSP voice sessions while
+     * keeping the playback stream open; then select the new downlink and
+     * mic mixers and reopen capture, which rebuilds CVS/CVP with the new
+     * RX/TX endpoints and calibration profile.
+     */
+    if (voiceTxFd_ >= 0) {
+        close(voiceTxFd_);
+        voiceTxFd_ = -1;
+    }
+    bool ok = voiceMixerSet(voiceCtlFd_, newRxCtrl, 1);
+    voiceMixerSet(voiceCtlFd_, oldRxCtrl, 0);
+    applyAudioMicRoute(voiceCtlFd_, toSpeaker ? "speaker" : "earpiece");
+
+    int txFd = openVoicePcm(txDev);
+    if (txFd < 0) {
+        RLOGW("q6voice: reopen capture %s failed: %s", txDev, strerror(errno));
+        return false;
+    }
+    if (prepareVoicePcm(txFd, txDev) < 0) {
+        close(txFd);
+        return false;
+    }
+    voiceTxFd_ = txFd;
+    voiceAudioRoute_ = toSpeaker ? "speaker" : "earpiece";
+    auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                  std::chrono::steady_clock::now() - t0).count();
+    RLOGI("q6voice: switch %s%s took %lld us ok=%d (capture rebuilt, mic=%s)",
+          wasSpeaker ? "speaker->earpiece" : "earpiece->speaker",
+          voiceAudioIsVolte_ ? " (VoLTE)" : " (CS)", (long long)us, ok ? 1 : 0,
+          toSpeaker ? "ADC6/TX7" : "ADC5/TX5");
+    return true;
+}
+
 void RadioVoiceImpl::voiceRouteMonitorLoop() {
     while (true) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
         std::lock_guard<std::mutex> alk(audioMu_);
         if (!voiceAudioActive_) continue;
         std::string route = readCallRoute();
         if (route == voiceAudioRoute_) continue;
-        bool isVolte = voiceAudioIsVolte_;
         RLOGI("q6voice: route change %s -> %s", voiceAudioRoute_.c_str(), route.c_str());
-        closeVoiceAudioLocked();
-        startVoiceAudioLocked(isVolte, route);
+        if (!switchVoiceAudioRouteLocked(route)) {
+            bool isVolte = voiceAudioIsVolte_;
+            closeVoiceAudioLocked();
+            startVoiceAudioLocked(isVolte, route);
+        }
     }
 }
 
@@ -1162,8 +1222,10 @@ void RadioVoiceImpl::updateVoiceAudioFromCalls(bool hasAudioCall, bool isVolte) 
         return;
     }
     std::string route = readCallRoute();
-    if (voiceAudioActive_ && voiceAudioIsVolte_ == isVolte &&
-        voiceAudioRoute_ == route) return;
+    if (voiceAudioActive_ && voiceAudioIsVolte_ == isVolte) {
+        if (voiceAudioRoute_ == route) return;
+        if (switchVoiceAudioRouteLocked(route)) return;
+    }
     if (voiceAudioActive_) closeVoiceAudioLocked();
     startVoiceAudioLocked(isVolte, route);
 }
