@@ -396,10 +396,14 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.location.gps.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.gps.xml
 
 # Goodix Fingerprint (QSEECom + gx_fpd + HIDL 2.1 bridge + RRO)
+# The legacy Goodix binder bridge talks over /dev/vndbinder, so include the
+# vendor servicemanager pair (base_vendor only ships it for API<=29).
 PRODUCT_PACKAGES += \
     android.hardware.biometrics.fingerprint@2.0-service \
     g0345d-fingerprint-overlay \
-    librpmb
+    librpmb \
+    vndservicemanager \
+    vndservice
 
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/rootdir/etc/vendor.g0345d-fp.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/vendor.g0345d-fp.rc \

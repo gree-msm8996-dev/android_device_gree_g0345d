@@ -47,3 +47,8 @@ service vendor.gx_fp_authd /vendor/bin/gx_fp_authd
     class late_start
     user system
     group system
+
+# gx_fpd sets this once the Goodix TA is loaded and its binder service is ready;
+# restart the HIDL bridge once then so it never races gx_fpd at boot.
+on property:vendor.fp.goodix=1
+    restart vendor.fps_hal
