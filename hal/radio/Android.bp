@@ -33,6 +33,7 @@ cc_binary {
     shared_libs: [
         "android.hardware.radio.config-V3-ndk",
         "android.hardware.radio.data-V3-ndk",
+        "android.hardware.radio.ims-V2-ndk",
         "android.hardware.radio.messaging-V3-ndk",
         "android.hardware.radio.modem-V3-ndk",
         "android.hardware.radio.network-V3-ndk",

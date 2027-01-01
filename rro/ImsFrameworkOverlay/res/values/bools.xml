@@ -2,4 +2,5 @@
 <resources>
     <bool name="config_device_volte_available">true</bool>
     <bool name="config_carrier_volte_available">true</bool>
+    <bool name="config_hotswapCapable">true</bool>
 </resources>

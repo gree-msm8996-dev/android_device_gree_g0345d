@@ -465,9 +465,9 @@ void QmiClient::indLoop() {
 
 void QmiClient::registerIndications() {
     if (hasService(QMI_SVC_DMS)) {
-        // DMS_SET_EVENT_REPORT (0x0001): TLV 0x16 report_oprt_mode_state=1
+        // DMS_SET_EVENT_REPORT (0x0001): TLV 0x14 operating mode reporting=1
         TlvWriter w;
-        w.addU8(0x16, 1);
+        w.addU8(0x14, 1);
         auto r = sendRecv(QMI_SVC_DMS, 0x0001, w.bytes(), 2000);
         ALOGI("DMS_SET_EVENT_REPORT: ok=%d res=%u err=%u", r.transportOk, r.res, r.err);
     }
@@ -479,11 +479,18 @@ void QmiClient::registerIndications() {
         ALOGI("UIM_EVENT_REG: ok=%d res=%u err=%u", r.transportOk, r.res, r.err);
     }
     if (hasService(QMI_SVC_NAS)) {
-        // NAS_INDICATION_REGISTER (0x0003): serving_system(0x12?) / sys_info(0x17) / sig_info(0x18)
+        // NAS_INDICATION_REGISTER (0x0003) per libqmi qmi-service-nas.json:
+        //   0x10 system_selection_preference
+        //   0x13 serving_system_events
+        //   0x15 subscription_info
+        //   0x18 system_info
+        //   0x19 signal_info
         TlvWriter w;
-        w.addU8(0x14, 1);  // reg_serving_system_events
-        w.addU8(0x17, 1);  // req_sys_info
-        w.addU8(0x18, 1);  // req_sig_info
+        w.addU8(0x10, 1);
+        w.addU8(0x13, 1);
+        w.addU8(0x15, 1);
+        w.addU8(0x18, 1);
+        w.addU8(0x19, 1);
         auto r = sendRecv(QMI_SVC_NAS, 0x0003, w.bytes(), 2000);
         ALOGI("NAS_INDICATION_REGISTER: ok=%d res=%u err=%u", r.transportOk, r.res, r.err);
     }

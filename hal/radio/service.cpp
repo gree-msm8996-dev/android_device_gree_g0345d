@@ -48,11 +48,13 @@ int main() {
     });
     auto radioVoice     = ndk::SharedRefBase::make<RadioVoiceImpl>(qmi, imsDcm.get());
     auto radioMessaging = ndk::SharedRefBase::make<RadioMessagingImpl>(qmi, imsDcm.get());
+    auto radioIms       = ndk::SharedRefBase::make<RadioImsImpl>(qmi);
 
     qmi.setIndicationCallback([&](uint32_t svc, uint16_t msgId, const std::vector<uint8_t>& tlv) {
         if (svc == QMI_SVC_DMS && msgId == 0x0001) {
             auto tlvs = parseTlvs(tlv.data(), tlv.size());
-            if (const TlvView* t = findTlv(tlvs, 0x16); t && t->len >= 1) {
+            // DMS Event Report: 0x14 operating mode (0=ONLINE)
+            if (const TlvView* t = findTlv(tlvs, 0x14); t && t->len >= 1) {
                 radioModem->notifyRadioState(t->u8(0) == 0 ? RadioState::ON : RadioState::OFF);
             }
         } else if (svc == QMI_SVC_UIM && msgId == 0x0032) {
@@ -86,12 +88,18 @@ int main() {
     allOk &= registerService(radioVoice,     "slot1");
     allOk &= registerService(radioMessaging, "slot1");
 
+    // IRadioIms is a compatibility interface; never take down the core radio
+    // stack if the service manager rejects it (e.g. stale VINTF cache).
+    if (!registerService(radioIms, "slot1")) {
+        RLOGW("IRadioIms registration failed; core radio services remain active");
+    }
+
     if (!allOk) {
-        RLOGE("One or more Radio AIDL v3 services failed to register");
+        RLOGE("One or more core Radio AIDL services failed to register");
         return 1;
     }
 
-    RLOGI("All 7 Radio AIDL v3 services registered and ready.");
+    RLOGI("Core Radio AIDL services registered and ready.");
     ABinderProcess_joinThreadPool();
     return 0;
 }

@@ -6,6 +6,17 @@
 #include <aidl/android/hardware/radio/RadioIndicationType.h>
 #include <aidl/android/hardware/radio/RadioResponseInfo.h>
 #include <aidl/android/hardware/radio/RadioResponseType.h>
+#include <aidl/android/hardware/radio/AccessNetwork.h>
+#include <aidl/android/hardware/radio/ims/BnRadioIms.h>
+#include <aidl/android/hardware/radio/ims/EpsFallbackReason.h>
+#include <aidl/android/hardware/radio/ims/IRadioImsIndication.h>
+#include <aidl/android/hardware/radio/ims/IRadioImsResponse.h>
+#include <aidl/android/hardware/radio/ims/ImsCall.h>
+#include <aidl/android/hardware/radio/ims/ImsRegistration.h>
+#include <aidl/android/hardware/radio/ims/ImsStreamDirection.h>
+#include <aidl/android/hardware/radio/ims/ImsStreamType.h>
+#include <aidl/android/hardware/radio/ims/ImsTrafficType.h>
+#include <aidl/android/hardware/radio/ims/SrvccCall.h>
 #include <aidl/android/hardware/radio/RadioTechnology.h>
 #include <aidl/android/hardware/radio/config/BnRadioConfig.h>
 #include <aidl/android/hardware/radio/config/IRadioConfigIndication.h>
@@ -214,6 +225,42 @@ private:
     std::mutex mu_;
     std::shared_ptr<::aidl::android::hardware::radio::sim::IRadioSimResponse> resp_;
     std::shared_ptr<::aidl::android::hardware::radio::sim::IRadioSimIndication> ind_;
+};
+
+class RadioImsImpl : public ::aidl::android::hardware::radio::ims::BnRadioIms {
+public:
+    explicit RadioImsImpl(QmiClient& qmi);
+    ScopedAStatus setSrvccCallInfo(
+        int32_t serial,
+        const std::vector<::aidl::android::hardware::radio::ims::SrvccCall>& srvccCalls) override;
+    ScopedAStatus updateImsRegistrationInfo(
+        int32_t serial,
+        const ::aidl::android::hardware::radio::ims::ImsRegistration& imsRegistration) override;
+    ScopedAStatus startImsTraffic(
+        int32_t serial, int32_t token,
+        ::aidl::android::hardware::radio::ims::ImsTrafficType imsTrafficType,
+        ::aidl::android::hardware::radio::AccessNetwork accessNetworkType,
+        ::aidl::android::hardware::radio::ims::ImsCall::Direction trafficDirection) override;
+    ScopedAStatus stopImsTraffic(int32_t serial, int32_t token) override;
+    ScopedAStatus triggerEpsFallback(
+        int32_t serial,
+        ::aidl::android::hardware::radio::ims::EpsFallbackReason reason) override;
+    ScopedAStatus setResponseFunctions(
+        const std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsResponse>& resp,
+        const std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsIndication>& ind) override;
+    ScopedAStatus sendAnbrQuery(
+        int32_t serial,
+        ::aidl::android::hardware::radio::ims::ImsStreamType mediaType,
+        ::aidl::android::hardware::radio::ims::ImsStreamDirection direction,
+        int32_t bitsPerSecond) override;
+    ScopedAStatus updateImsCallStatus(
+        int32_t serial,
+        const std::vector<::aidl::android::hardware::radio::ims::ImsCall>& imsCalls) override;
+
+private:
+    std::mutex mu_;
+    std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsResponse> resp_;
+    std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsIndication> ind_;
 };
 
 class RadioNetworkImpl : public ::aidl::android::hardware::radio::network::BnRadioNetwork {

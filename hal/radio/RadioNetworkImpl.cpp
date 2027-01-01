@@ -15,11 +15,13 @@
 #include <aidl/android/hardware/radio/network/WcdmaSignalStrength.h>
 
 #include <climits>
+#include <optional>
 #include <cstdio>
 
 namespace g0345d::radio {
 
 using ::aidl::android::hardware::radio::AccessNetwork;
+using ::aidl::android::hardware::radio::RadioTechnologyFamily;
 using ::aidl::android::hardware::radio::network::AccessTechnologySpecificInfo;
 using ::aidl::android::hardware::radio::network::CdmaRoamingType;
 using ::aidl::android::hardware::radio::network::CellIdentity;
@@ -85,7 +87,18 @@ void RadioNetworkImpl::notifyNetworkStateChanged() {
         std::lock_guard<std::mutex> lk(mu_);
         ind = ind_;
     }
-    if (ind) ind->networkStateChanged(RadioIndicationType::UNSOLICITED);
+    if (!ind) return;
+    ind->networkStateChanged(RadioIndicationType::UNSOLICITED);
+
+    // Safety net for initial attach / SIM hot-swap: after a serving-system change,
+    // actively query NAS signal info once so the status bar does not stay empty if
+    // the modem's signal-info indication is delayed or missed.
+    auto r = qmi_.sendRecv(QMI_SVC_NAS, 0x004F, {}, 1000);
+    if (r.ok()) {
+        auto tlvs = parseTlvs(r.tlvPayload.data(), r.tlvPayload.size());
+        SignalStrength ss = buildSignalStrength(tlvs);
+        ind->currentSignalStrength(RadioIndicationType::UNSOLICITED, ss);
+    }
 }
 
 SignalStrength RadioNetworkImpl::buildSignalStrength(const std::vector<TlvView>& tlvs) {
@@ -120,20 +133,34 @@ SignalStrength RadioNetworkImpl::buildSignalStrength(const std::vector<TlvView>&
     ss.nr.csiRsrq = INT_MAX;
     ss.nr.csiSinr = INT_MAX;
 
-    if (const TlvView* t = findTlv(tlvs, 0x11); t && t->len >= 1) {  // GSM rssi (dBm int8)
+    if (const TlvView* t = findTlv(tlvs, 0x12); t && t->len >= 1) {  // GSM rssi (dBm int8)
         int rssi = t->i8(0);
         int asu = (rssi + 113) / 2;
         if (asu < 0) asu = 0;
         if (asu > 31) asu = 31;
         ss.gsm.signalStrength = asu;
     }
-    if (const TlvView* t = findTlv(tlvs, 0x12); t && t->len >= 3) {  // WCDMA rssi(i8), ecio(i16)
+    if (const TlvView* t = findTlv(tlvs, 0x13); t && t->len >= 3) {  // WCDMA rssi(i8 dBm), ecio(i16 0.1dB)
         int rssi = t->i8(0);
+        int ecio = t->i16(1);
         int asu = (rssi + 113) / 2;
         if (asu < 0) asu = 0;
         if (asu > 31) asu = 31;
         ss.wcdma.signalStrength = asu;
-        ss.wcdma.rscp = rssi + 120;
+        int rscp = rssi + 120;  // TS 27.007 ASU (dBm + 120)
+        if (rscp < 0) rscp = 0;
+        if (rscp > 96) rscp = 96;
+        ss.wcdma.rscp = rscp;
+        int ecno = (ecio + 240) / 5;  // 0.1 dB -> Ec/No ASU
+        if (ecno < 0) ecno = 0;
+        if (ecno > 49) ecno = 49;
+        ss.wcdma.ecno = ecno;
+    }
+    if (const TlvView* t = findTlv(tlvs, 0x19); t && t->len >= 2) {  // WCDMA RSCP (dBm int16)
+        int rscpDbm = t->i16(0);
+        if (rscpDbm <= 0 && rscpDbm >= -120) {
+            ss.wcdma.rscp = rscpDbm + 120;
+        }
     }
     if (const TlvView* t = findTlv(tlvs, 0x14); t && t->len >= 6) {  // LTE rssi(i8), rsrq(i8), rsrp(i16), snr(i16)
         int rssi = t->i8(0);
@@ -412,8 +439,26 @@ ScopedAStatus RadioNetworkImpl::getCellInfoList(int32_t serial) {
     return ok();
 }
 ScopedAStatus RadioNetworkImpl::getImsRegistrationState(int32_t serial) {
-    std::lock_guard<std::mutex> lk(mu_);
-    if (resp_) resp_->getImsRegistrationStateResponse(makeResp(serial, RadioError::REQUEST_NOT_SUPPORTED), false, {});
+    bool isRegistered = false;
+    if (qmi_.hasService(QMI_SVC_IMSA)) {
+        auto r = qmi_.sendRecv(QMI_SVC_IMSA, 0x0020, {}, 2000);  // IMSA_GET_REGISTRATION_STATUS
+        if (r.ok()) {
+            auto tlvs = parseTlvs(r.tlvPayload.data(), r.tlvPayload.size());
+            if (const TlvView* t = findTlv(tlvs, 0x12); t && t->len >= 4) {
+                // 0=NOT_REG, 1=REGISTERING, 2=REGISTERED, 3=LIMITED
+                isRegistered = (t->u32() == 2);
+            }
+        }
+    }
+    std::shared_ptr<IRadioNetworkResponse> resp;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        resp = resp_;
+    }
+    if (resp) {
+        resp->getImsRegistrationStateResponse(makeResp(serial), isRegistered,
+                RadioTechnologyFamily::THREE_GPP);
+    }
     return ok();
 }
 ScopedAStatus RadioNetworkImpl::getSystemSelectionChannels(int32_t serial) {
@@ -566,6 +611,88 @@ ScopedAStatus RadioNetworkImpl::setSecurityAlgorithmsUpdatedEnabled(int32_t seri
 ScopedAStatus RadioNetworkImpl::isSecurityAlgorithmsUpdatedEnabled(int32_t serial) {
     std::lock_guard<std::mutex> lk(mu_);
     if (resp_) resp_->isSecurityAlgorithmsUpdatedEnabledResponse(makeResp(serial, RadioError::REQUEST_NOT_SUPPORTED), false);
+    return ok();
+}
+
+// ---------------------------------------------------------------------------
+// IRadioIms (AIDL v2) compatibility service.
+// The vendor IMS stack itself is G0345dImsService; the framework still requires
+// this radio HAL interface when android.hardware.telephony.ims is declared.
+// ---------------------------------------------------------------------------
+RadioImsImpl::RadioImsImpl(QmiClient&) {}
+
+ScopedAStatus RadioImsImpl::setResponseFunctions(
+    const std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsResponse>& resp,
+    const std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsIndication>& ind) {
+    std::lock_guard<std::mutex> lk(mu_);
+    resp_ = resp;
+    ind_ = ind;
+    RLOGI("IRadioIms::setResponseFunctions");
+    return ok();
+}
+
+ScopedAStatus RadioImsImpl::setSrvccCallInfo(
+    int32_t serial,
+    const std::vector<::aidl::android::hardware::radio::ims::SrvccCall>&) {
+    std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsResponse> resp;
+    { std::lock_guard<std::mutex> lk(mu_); resp = resp_; }
+    if (resp) resp->setSrvccCallInfoResponse(makeResp(serial));
+    return ok();
+}
+
+ScopedAStatus RadioImsImpl::updateImsRegistrationInfo(
+    int32_t serial,
+    const ::aidl::android::hardware::radio::ims::ImsRegistration&) {
+    std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsResponse> resp;
+    { std::lock_guard<std::mutex> lk(mu_); resp = resp_; }
+    if (resp) resp->updateImsRegistrationInfoResponse(makeResp(serial));
+    return ok();
+}
+
+ScopedAStatus RadioImsImpl::startImsTraffic(
+    int32_t serial, int32_t,
+    ::aidl::android::hardware::radio::ims::ImsTrafficType,
+    ::aidl::android::hardware::radio::AccessNetwork,
+    ::aidl::android::hardware::radio::ims::ImsCall::Direction) {
+    std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsResponse> resp;
+    { std::lock_guard<std::mutex> lk(mu_); resp = resp_; }
+    if (resp) resp->startImsTrafficResponse(makeResp(serial), std::nullopt);
+    return ok();
+}
+
+ScopedAStatus RadioImsImpl::stopImsTraffic(int32_t serial, int32_t) {
+    std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsResponse> resp;
+    { std::lock_guard<std::mutex> lk(mu_); resp = resp_; }
+    if (resp) resp->stopImsTrafficResponse(makeResp(serial));
+    return ok();
+}
+
+ScopedAStatus RadioImsImpl::triggerEpsFallback(
+    int32_t serial,
+    ::aidl::android::hardware::radio::ims::EpsFallbackReason) {
+    std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsResponse> resp;
+    { std::lock_guard<std::mutex> lk(mu_); resp = resp_; }
+    if (resp) resp->triggerEpsFallbackResponse(makeResp(serial));
+    return ok();
+}
+
+ScopedAStatus RadioImsImpl::sendAnbrQuery(
+    int32_t serial,
+    ::aidl::android::hardware::radio::ims::ImsStreamType,
+    ::aidl::android::hardware::radio::ims::ImsStreamDirection,
+    int32_t) {
+    std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsResponse> resp;
+    { std::lock_guard<std::mutex> lk(mu_); resp = resp_; }
+    if (resp) resp->sendAnbrQueryResponse(makeResp(serial));
+    return ok();
+}
+
+ScopedAStatus RadioImsImpl::updateImsCallStatus(
+    int32_t serial,
+    const std::vector<::aidl::android::hardware::radio::ims::ImsCall>&) {
+    std::shared_ptr<::aidl::android::hardware::radio::ims::IRadioImsResponse> resp;
+    { std::lock_guard<std::mutex> lk(mu_); resp = resp_; }
+    if (resp) resp->updateImsCallStatusResponse(makeResp(serial));
     return ok();
 }
 

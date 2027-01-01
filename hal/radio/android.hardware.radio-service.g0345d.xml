@@ -55,4 +55,12 @@
             <instance>slot1</instance>
         </interface>
     </hal>
+    <hal format="aidl">
+        <name>android.hardware.radio.ims</name>
+        <version>2</version>
+        <interface>
+            <name>IRadioIms</name>
+            <instance>slot1</instance>
+        </interface>
+    </hal>
 </manifest>
